@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IPC Server</title>
+  <link rel="stylesheet" href="/static/style.css?v=1">
+</head>
+<body>
+  <div class="header">
+    <h1>IPC Server</h1>
+    <span>Port 18500</span>
+  </div>
+  <div class="login-bar" id="loginBar">
+    <label>Username</label>
+    <input type="text" id="loginUser" placeholder="abheek" style="width:160px">
+    <label>Password</label>
+    <input type="password" id="loginPass" placeholder="••••••" style="width:160px">
+    <button id="loginBtn">Login</button>
+    <span class="login-error" id="loginError"></span>
+  </div>
+  <div class="tab-bar" id="tabBar">
+    <span class="tab active" data-tab="logs">Logs</span>
+    <span class="tab" data-tab="sessions">Sessions</span>
+    <span class="tab disabled" data-tab="batches">Batches</span>
+  </div>
+  <div class="main">
+    <div id="tab-logs" class="tab-content active">
+      <div class="logs-container">
+        <div class="logs-header">
+          <span>Application Logs</span>
+          <span id="log-count"></span>
+        </div>
+        <div id="logs"></div>
+      </div>
+      <div class="session-panel">
+        <div class="session-header">
+          <span>Session State</span>
+          <span id="session-count"></span>
+        </div>
+        <div id="session-list">
+          <div class="session-empty">No active sessions</div>
+        </div>
+      </div>
+    </div>
+    <div id="tab-sessions" class="tab-content">
+      <div class="session-panel full">
+        <div class="session-header">
+          <span>Session State</span>
+          <span id="session-count2"></span>
+        </div>
+        <div id="session-list2">
+          <div class="session-empty">No active sessions</div>
+        </div>
+      </div>
+    </div>
+    <div id="tab-batches" class="tab-content">
+      <div class="batches-container">
+        <div class="batches-header">
+          <span>Batch Cards</span>
+        </div>
+        <div class="batches-empty">Batch card tracking requires the label-download backend and is not available yet.</div>
+      </div>
+    </div>
+  </div>
+  <script src="/static/app.js?v=1"></script>
+</body>
+</html>

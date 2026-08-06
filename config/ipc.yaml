@@ -1,0 +1,21 @@
+plcs:
+  - id: PLC1
+    endpoint: "opc.tcp://localhost:4840"
+    name: "Production Line 1"
+    pollRate: 200
+    enabled: true
+  - id: PLC2
+    endpoint: "opc.tcp://localhost:4841"
+    name: "Production Line 2"
+    pollRate: 200
+    enabled: false
+
+remoteServer:
+  url: "http://localhost:8090/api"
+  auth:
+    username: ""
+    password: ""
+
+printers:
+  "51": "192.168.1.51:9100"
+  "52": "192.168.1.52:9100"

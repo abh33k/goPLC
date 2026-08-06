@@ -1,0 +1,49 @@
+# Binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binary
+*.test
+
+# Output of go coverage
+*.out
+
+# Go workspace
+go.work.sum
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Binaries in scripts/
+bin/
+/server
+*.a
+*.o
+*.bin
+
+# Legacy implementation and runtime artifacts
+ipc_oldcode/
+
+# Runtime logs
+logs/
+
+# Downloaded labels
+LabelDL/
+
+# Configuration (contains secrets)
+config/config.yaml
+
+# Compiled binaries
+plc-simulator/plc
+plc-simulator/hmi
+ipc-server/ipc

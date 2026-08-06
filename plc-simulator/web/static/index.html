@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PLC HMI - Label Production & Verification</title>
+    <style>
+        :root {
+            --ink: #201d1d;
+            --ink-deep: #0f0000;
+            --charcoal: #302c2c;
+            --body: #424245;
+            --mute: #646262;
+            --stone: #6e6e73;
+            --ash: #9a9898;
+            --canvas: #fdfcfc;
+            --surface-soft: #f8f7f7;
+            --surface-card: #f1eeee;
+            --surface-dark: #201d1d;
+            --surface-dark-elevated: #302c2c;
+            --hairline: rgba(15, 0, 0, 0.12);
+            --hairline-strong: #646262;
+            --on-dark: #fdfcfc;
+            --on-dark-mute: #9a9898;
+            --accent: #007aff;
+            --accent-hover: #0056b3;
+            --warning: #ff9f0a;
+            --danger: #ff3b30;
+            --success: #30d158;
+            --mono: 'Berkeley Mono', 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: var(--mono);
+            background: var(--canvas);
+            color: var(--body);
+            min-height: 100vh;
+            font-size: 16px;
+            line-height: 1.5;
+        }
+        .container { max-width: 1100px; margin: 0 auto; padding: 24px 16px; }
+        header {
+            background: var(--canvas);
+            border-bottom: 1px solid var(--hairline);
+            padding: 12px 0;
+            margin-bottom: 24px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            min-height: 56px;
+        }
+        header h1 {
+            font-size: 16px;
+            font-weight: 700;
+            color: var(--accent);
+            letter-spacing: 0;
+        }
+        .status-indicator { display: flex; align-items: center; gap: 8px; }
+        .status-dot { width: 8px; height: 8px; border-radius: 9999px; background: var(--success); animation: pulse 1.5s infinite; }
+        .status-dot.disconnected { background: var(--danger); animation: none; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+        #statusText { color: var(--mute); font-size: 14px; }
+
+        .plc-panels { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
+        .plc-panel {
+            background: var(--surface-soft);
+            border: 1px solid var(--hairline);
+            border-radius: 0;
+            padding: 16px;
+        }
+        .plc-panel h2 {
+            color: var(--ink);
+            font-size: 16px;
+            font-weight: 700;
+            margin-bottom: 12px;
+            border-bottom: 1px solid var(--hairline);
+            padding-bottom: 8px;
+            letter-spacing: 0;
+        }
+        .panel-user {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: var(--surface-soft);
+            border: 1px solid var(--hairline);
+            border-radius: 0;
+            padding: 8px 12px;
+            min-height: 40px;
+            margin-bottom: 8px;
+        }
+        .panel-user:empty { display: none; }
+        .panel-user .user-name { color: var(--ink); font-weight: 500; font-size: 14px; }
+        .panel-main {
+            background: var(--canvas);
+            border: 1px solid var(--hairline);
+            border-radius: 0;
+            padding: 12px;
+            margin-bottom: 8px;
+            min-height: 60px;
+        }
+        .panel-main h3 { color: var(--ink); margin-bottom: 12px; font-size: 16px; font-weight: 700; }
+        .panel-main p { color: var(--body); margin-bottom: 8px; }
+        .panel-message {
+            background: var(--canvas);
+            border: 1px solid var(--hairline);
+            border-radius: 0;
+            padding: 6px 12px;
+            min-height: 28px;
+            margin-bottom: 8px;
+            font-size: 14px;
+            color: var(--mute);
+            line-height: 1.6;
+        }
+        .panel-message:empty { display: none; }
+        .panel-message.error { border-color: var(--danger); color: var(--danger); }
+        .panel-message.success { border-color: var(--success); color: var(--success); }
+        .panel-message.info { border-color: var(--accent); color: var(--accent); }
+        .panel-state {
+            background: var(--surface-dark);
+            border-radius: 0;
+            padding: 4px 12px;
+            margin-top: 8px;
+            font-size: 14px;
+            font-weight: 500;
+            line-height: 2;
+            letter-spacing: 2px;
+            text-align: center;
+        }
+        .panel-vars {
+            background: var(--canvas);
+            border: 1px solid var(--hairline);
+            border-radius: 0;
+            padding: 12px;
+            font-size: 14px;
+        }
+        .panel-vars .var-row { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--hairline); }
+        .panel-vars .var-row:last-child { border-bottom: none; }
+        .panel-vars .var-label { color: var(--mute); }
+        .panel-vars .var-value { color: var(--ink); font-weight: 700; }
+        .panel-vars .var-value.active { color: var(--success); }
+        .panel-vars .var-value.pending { color: var(--warning); }
+        .panel-vars .var-value.inactive { color: var(--ash); }
+
+        .form-group {
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .form-group label {
+            width: 30%;
+            min-width: 120px;
+            margin-bottom: 0;
+            color: var(--mute);
+            font-size: 14px;
+            flex-shrink: 0;
+        }
+        .form-group input, .form-group select {
+            width: 70%;
+            padding: 8px 12px;
+            border: 1px solid var(--hairline);
+            border-radius: 4px;
+            background: var(--surface-soft);
+            color: var(--ink);
+            font-family: var(--mono);
+            font-size: 16px;
+            height: 40px;
+        }
+        .form-group input:focus, .form-group select:focus { outline: none; border-color: var(--ink); background: var(--canvas); }
+
+        .btn {
+            display: block;
+            width: 100%;
+            padding: 4px 20px;
+            border: 1px solid transparent;
+            border-radius: 4px;
+            cursor: pointer;
+            font-family: var(--mono);
+            font-size: 16px;
+            font-weight: 500;
+            line-height: 2;
+            white-space: nowrap;
+            transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+            margin-right: 8px;
+            min-height: 36px;
+        }
+        .btn:disabled { opacity: 1; cursor: not-allowed; background: var(--surface-card); color: var(--ash); }
+        .btn-primary { background: var(--ink); color: var(--on-dark); }
+        .btn-primary:hover:not(:disabled) { background: var(--ink-deep); }
+        .btn-success { background: var(--success); color: var(--on-dark); }
+        .btn-success:hover:not(:disabled) { background: #2aa848; }
+        .btn-warning { background: var(--warning); color: var(--ink); }
+        .btn-warning:hover:not(:disabled) { background: #cc7f08; }
+        .btn-danger { background: var(--danger); color: var(--on-dark); }
+        .btn-danger:hover:not(:disabled) { background: #d70015; }
+        .btn-secondary { background: var(--canvas); color: var(--ink); border-color: var(--hairline-strong); }
+        .btn-secondary:hover:not(:disabled) { border-color: var(--ink); }
+        .btn-logout { background: var(--canvas); color: var(--danger); border-color: var(--danger); font-size: 14px; padding: 2px 12px; min-height: 28px; line-height: 1.8; width: auto; display: inline-block; margin-right: 0; }
+        .btn-logout:disabled { background: var(--surface-card); color: var(--ash); border-color: var(--hairline); cursor: not-allowed; }
+        .btn-row { display: flex; gap: 8px; }
+        .btn-row .btn { flex: 1; }
+        .btn-logout:hover:not(:disabled) { background: var(--danger); color: var(--on-dark); }
+
+        .cycle-timer { text-align: center; padding: 12px; background: var(--surface-soft); border: 1px solid var(--hairline); border-radius: 4px; margin-top: 12px; }
+        .timer-value { font-size: 24px; font-family: var(--mono); color: var(--accent); line-height: 1.5; }
+        .timer-label { font-size: 14px; color: var(--mute); margin-top: 4px; }
+        .progress-bar { width: 100%; height: 20px; background: var(--surface-card); border: 1px solid var(--hairline); border-radius: 4px; overflow: hidden; margin-top: 8px; }
+        .progress-fill {
+            height: 100%;
+            background: var(--accent);
+            transition: width 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--on-dark);
+        }
+
+        .interlock-bar {
+            background: var(--canvas);
+            border: 1px solid var(--hairline);
+            border-radius: 0;
+            padding: 12px 16px;
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+            color: var(--mute);
+            font-size: 14px;
+        }
+        .interlock-item { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+        .interlock-item .dot { width: 8px; height: 8px; border-radius: 9999px; }
+        .interlock-item .dot.ok { background: var(--success); }
+        .interlock-item .dot.fail { background: var(--danger); }
+
+        .station-selector { display: flex; gap: 8px; margin-top: 8px; }
+        .form-group .station-selector { flex: 1; margin-top: 0; }
+        .station-btn {
+            flex: 1 1 auto;
+            min-width: max-content;
+            padding: 8px 16px;
+            border: 1px solid var(--hairline-strong);
+            border-radius: 4px;
+            background: var(--canvas);
+            color: var(--mute);
+            cursor: pointer;
+            font-family: var(--mono);
+            font-weight: 500;
+            font-size: 14px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 2px;
+            transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+            min-height: 52px;
+        }
+        .station-num { font-size: 20px; font-weight: 700; color: var(--ink); line-height: 1.2; }
+        .station-text { font-size: 12px; color: var(--mute); line-height: 1.2; }
+        .station-btn:hover { border-color: var(--ink); color: var(--ink); }
+        .station-btn.active { border-color: var(--ink); color: var(--on-dark); background: var(--ink); }
+        .station-btn.active .station-num { color: var(--on-dark); }
+        .station-btn.active .station-text { color: var(--on-dark-mute); }
+
+        .hidden { display: none; }
+
+        @media (max-width: 768px) {
+            .plc-panels { grid-template-columns: 1fr; }
+            .container { padding: 16px 8px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>[PLC] HMI — Label Production &amp; Verification</h1>
+            <div class="status-indicator">
+                <div class="status-dot" id="statusDot"></div>
+                <span id="statusText">Connecting...</span>
+            </div>
+        </header>
+
+        <div class="plc-panels">
+            <!-- M1 Panel -->
+            <div class="plc-panel" id="m1-panel">
+                <h2>[M1] Print &amp; Apply</h2>
+                <div class="panel-user" id="m1-user"></div>
+                <div class="panel-main" id="m1-main"></div>
+                <div class="panel-message" id="m1-message"></div>
+                <div class="panel-vars" id="m1-vars"></div>
+                <div class="panel-state" id="m1-state"></div>
+            </div>
+
+            <!-- M2 Panel -->
+            <div class="plc-panel" id="m2-panel">
+                <h2>[M2] Verification</h2>
+                <div class="panel-user" id="m2-user"></div>
+                <div class="panel-main" id="m2-main"></div>
+                <div class="panel-message" id="m2-message"></div>
+                <div class="panel-vars" id="m2-vars"></div>
+                <div class="panel-state" id="m2-state"></div>
+            </div>
+        </div>
+
+        <div class="interlock-bar">
+            <span>[!] Interlock Status — coming soon</span>
+        </div>
+    </div>
+
+    <script src="/static/js/app.js?v=13"></script>
+</body>
+</html>

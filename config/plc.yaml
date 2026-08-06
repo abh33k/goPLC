@@ -1,0 +1,17 @@
+plcs:
+  - id: PLC1
+    endpoint: "0.0.0.0"
+    port: 4840
+    name: "Label Print & Apply"
+    updateRate: 100
+  - id: PLC2
+    endpoint: "0.0.0.0"
+    port: 4841
+    name: "Label Verification"
+    updateRate: 100
+
+hmi:
+  port: 8081
+
+workflow:
+  cycleTimeMs: 30000
