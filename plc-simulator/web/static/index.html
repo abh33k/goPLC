@@ -38,7 +38,13 @@
             font-size: 16px;
             line-height: 1.5;
         }
-        .container { max-width: 1100px; margin: 0 auto; padding: 24px 16px; }
+        .container { max-width: 1400px; margin: 0 auto; padding: 24px 16px; }
+        .main-layout { display: grid; grid-template-columns: 70% 30%; gap: 16px; min-height: calc(100vh - 120px); }
+        .plc-screens { display: flex; flex-direction: column; gap: 16px; overflow-y: auto; }
+        .animation-panel { display: flex; flex-direction: column; gap: 12px; background: var(--surface-soft); border: 1px solid var(--hairline); border-radius: 0; padding: 12px; overflow-y: auto; }
+        .animation-canvas-wrap { flex: 1; min-height: 500px; position: relative; }
+        .animation-canvas { width: 100%; height: 100%; display: block; border: 1px solid var(--hairline); background: #111827; }
+        .animation-status { background: var(--canvas); border: 1px solid var(--hairline); border-radius: 0; padding: 12px; font-family: var(--mono); font-size: 14px; }
         header {
             background: var(--canvas);
             border-bottom: 1px solid var(--hairline);
@@ -55,11 +61,34 @@
             color: var(--accent);
             letter-spacing: 0;
         }
-        .status-indicator { display: flex; align-items: center; gap: 8px; }
+        .header-tools { display: flex; align-items: center; gap: 16px; }
+        .status-indicator { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
         .status-dot { width: 8px; height: 8px; border-radius: 9999px; background: var(--success); animation: pulse 1.5s infinite; }
         .status-dot.disconnected { background: var(--danger); animation: none; }
         @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
         #statusText { color: var(--mute); font-size: 14px; }
+        .system-controls { display: flex; align-items: center; gap: 8px; }
+        .system-control {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            min-height: 36px;
+            padding: 4px 10px;
+            border: 1px solid var(--hairline-strong);
+            border-radius: 4px;
+            background: var(--canvas);
+            color: var(--ink);
+            cursor: pointer;
+            font-family: var(--mono);
+            font-size: 12px;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+        .system-control img { width: 20px; height: 20px; display: block; }
+        .system-control:hover { border-color: var(--ink); }
+        .estop-control { border-color: var(--danger); color: var(--danger); }
+        .estop-control.estop-active { background: var(--danger); color: var(--on-dark); }
+        .system-status { min-height: 18px; color: var(--mute); font-size: 11px; text-align: right; }
 
         .plc-panels { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
         .plc-panel {
@@ -217,22 +246,6 @@
             color: var(--on-dark);
         }
 
-        .interlock-bar {
-            background: var(--canvas);
-            border: 1px solid var(--hairline);
-            border-radius: 0;
-            padding: 12px 16px;
-            display: flex;
-            justify-content: space-around;
-            align-items: center;
-            color: var(--mute);
-            font-size: 14px;
-        }
-        .interlock-item { display: flex; align-items: center; gap: 8px; font-size: 14px; }
-        .interlock-item .dot { width: 8px; height: 8px; border-radius: 9999px; }
-        .interlock-item .dot.ok { background: var(--success); }
-        .interlock-item .dot.fail { background: var(--danger); }
-
         .station-selector { display: flex; gap: 8px; margin-top: 8px; }
         .form-group .station-selector { flex: 1; margin-top: 0; }
         .station-btn {
@@ -267,6 +280,11 @@
         @media (max-width: 768px) {
             .plc-panels { grid-template-columns: 1fr; }
             .container { padding: 16px 8px; }
+            .main-layout { display: block; }
+            .animation-panel { margin-top: 16px; }
+            header { align-items: flex-start; gap: 12px; }
+            .header-tools { flex-direction: column-reverse; align-items: flex-end; gap: 8px; }
+            .system-controls { flex-wrap: wrap; justify-content: flex-end; }
         }
     </style>
 </head>
@@ -274,14 +292,26 @@
     <div class="container">
         <header>
             <h1>[PLC] HMI — Label Production &amp; Verification</h1>
-            <div class="status-indicator">
-                <div class="status-dot" id="statusDot"></div>
-                <span id="statusText">Connecting...</span>
+            <div class="header-tools">
+                <div class="system-controls">
+                    <button class="system-control reset-control" onclick="resetSystem()" aria-label="Reset system">
+                        <img src="/static/assets/reset-system.svg" alt=""> Reset System
+                    </button>
+                    <button id="emergency-stop-btn" class="system-control estop-control" onclick="toggleEmergencyStop()" aria-pressed="false" aria-label="Emergency stop">
+                        <img src="/static/assets/emergency-stop.svg" alt=""> E-Stop
+                    </button>
+                </div>
+                <div>
+                    <div class="status-indicator">
+                        <div class="status-dot" id="statusDot"></div>
+                        <span id="statusText">Connecting...</span>
+                    </div>
+                    <div id="system-status" class="system-status" aria-live="polite"></div>
+                </div>
             </div>
         </header>
 
         <div class="plc-panels">
-            <!-- M1 Panel -->
             <div class="plc-panel" id="m1-panel">
                 <h2>[M1] Print &amp; Apply</h2>
                 <div class="panel-user" id="m1-user"></div>
@@ -291,7 +321,6 @@
                 <div class="panel-state" id="m1-state"></div>
             </div>
 
-            <!-- M2 Panel -->
             <div class="plc-panel" id="m2-panel">
                 <h2>[M2] Verification</h2>
                 <div class="panel-user" id="m2-user"></div>
@@ -302,11 +331,8 @@
             </div>
         </div>
 
-        <div class="interlock-bar">
-            <span>[!] Interlock Status — coming soon</span>
-        </div>
     </div>
 
-    <script src="/static/js/app.js?v=13"></script>
+    <script src="/static/js/app.js?v=15"></script>
 </body>
 </html>

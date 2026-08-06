@@ -7,6 +7,7 @@ let selectedStation = '51';
 let pendingPrintCallback = false;
 let statusTimers = { m1: null, m2: null };
 let preset = { M1: {}, M2: {} };
+let emergencyStopActive = false;
 
 const stateColors = {
     'IDLE': '#9a9898',
@@ -453,6 +454,25 @@ function sendAction(plc, action, data = {}) {
         return;
     }
     ws.send(JSON.stringify({ plc, action, data }));
+}
+
+function showSystemStatus(message) {
+    const status = document.getElementById('system-status');
+    if (status) status.textContent = message;
+}
+
+function resetSystem() {
+    showSystemStatus('RESET SYSTEM is not implemented');
+}
+
+function toggleEmergencyStop() {
+    emergencyStopActive = !emergencyStopActive;
+    const button = document.getElementById('emergency-stop-btn');
+    if (button) {
+        button.classList.toggle('estop-active', emergencyStopActive);
+        button.setAttribute('aria-pressed', emergencyStopActive ? 'true' : 'false');
+    }
+    showSystemStatus(emergencyStopActive ? 'E-STOP is active (dummy)' : 'E-STOP is reset (dummy)');
 }
 
 function m1Login() {
