@@ -27,6 +27,7 @@ type fakeLoftware struct {
 	mu            sync.Mutex
 	requests      []recordedRemoteRequest
 	failEndpoints map[string]bool
+	baseURL       string
 }
 
 func newFakeLoftware() *fakeLoftware {
@@ -34,6 +35,19 @@ func newFakeLoftware() *fakeLoftware {
 }
 
 func (f *fakeLoftware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		switch r.URL.Path {
+		case "/labels/":
+			_, _ = io.WriteString(w, `<a href="E2E-BCID-001.lbl">lbl</a><a href="label-1.prn">prn</a>`)
+		case "/labels/E2E-BCID-001.lbl":
+			_, _ = io.WriteString(w, "LABEL-001\nLABEL-002\nLABEL-003\n")
+		case "/labels/label-1.prn":
+			_, _ = io.WriteString(w, "^XA^XZ")
+		default:
+			http.NotFound(w, r)
+		}
+		return
+	}
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		http.Error(w, "failed to read request", http.StatusBadRequest)
@@ -74,6 +88,7 @@ func (f *fakeLoftware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "JnJGenerateLabels":
 		response["message"] = "labels generated"
 		response["bcid"] = "E2E-BCID-001"
+		response["download_url"] = f.baseURL + "/labels/"
 	default:
 		response["message"] = "handled"
 	}
@@ -106,7 +121,7 @@ func startIPCForTest(t *testing.T, remoteURL string) string {
 	root := repositoryRoot(t)
 	tempDir := t.TempDir()
 	configPath := filepath.Join(tempDir, "ipc.yaml")
-	config := fmt.Sprintf("remoteServer:\n  url: %s/api\n  auth:\n    username: test-user\n    password: test-pass\nprinters: {}\n", remoteURL)
+	config := fmt.Sprintf("remoteServer:\n  url: %s/api\n  auth:\n    username: test-user\n    password: test-pass\nprinters: {}\nlabels:\n  root: %s/LabelDL\n", remoteURL, tempDir)
 	if err := os.WriteFile(configPath, []byte(config), 0600); err != nil {
 		t.Fatalf("write IPC test config: %v", err)
 	}
@@ -227,6 +242,7 @@ func TestHTTPIPCEndToEndWorkflow(t *testing.T) {
 	remote := newFakeLoftware()
 	remoteServer := httptest.NewServer(remote)
 	defer remoteServer.Close()
+	remote.baseURL = remoteServer.URL
 
 	ipcURL := startIPCForTest(t, remoteServer.URL)
 	useHTTPIPC(t, ipcURL)
@@ -291,6 +307,7 @@ func TestHTTPIPCEndToEndPreparePrintFailureDoesNotCommit(t *testing.T) {
 	remote.fail("JnJGenerateLabels")
 	remoteServer := httptest.NewServer(remote)
 	defer remoteServer.Close()
+	remote.baseURL = remoteServer.URL
 
 	ipcURL := startIPCForTest(t, remoteServer.URL)
 	useHTTPIPC(t, ipcURL)

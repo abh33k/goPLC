@@ -20,6 +20,8 @@ func newMux() *http.ServeMux {
 	mux.HandleFunc("/ipc/IPCPrepareVerify", handlers.PrepareVerify)
 	mux.HandleFunc("/ipc/IPCVerifyLabel", handlers.VerifyLabel)
 	mux.HandleFunc("/api/sessions", handlers.Sessions)
+	mux.HandleFunc("/api/batches", handlers.Batches)
+	mux.HandleFunc("/api/batches/detail", handlers.BatchDetail)
 
 	mux.HandleFunc("/", webui.Dashboard)
 	mux.HandleFunc("/static/", webui.Static)

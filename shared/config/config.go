@@ -31,6 +31,10 @@ type RemoteServerConfig struct {
 // PrinterConfig represents printer mappings
 type PrinterConfig map[string]string
 
+type LabelConfig struct {
+	Root string `yaml:"root"`
+}
+
 // PLCServerConfig represents the PLC simulator server configuration
 type PLCServerConfig struct {
 	ID         string `yaml:"id"`
@@ -55,6 +59,7 @@ type IPCConfig struct {
 	PLCs         []PLCConfig        `yaml:"plcs"`
 	RemoteServer RemoteServerConfig `yaml:"remoteServer"`
 	Printers     PrinterConfig      `yaml:"printers"`
+	Labels       LabelConfig        `yaml:"labels"`
 }
 
 // PLCSimConfig is the configuration for the PLC simulator

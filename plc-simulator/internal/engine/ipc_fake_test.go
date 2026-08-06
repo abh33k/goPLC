@@ -37,11 +37,11 @@ func (simIPC) PreparePrint(operator, obd, workstation, mat, lot string, quantity
 	return IPCResult{Success: true, Message: "print prepared", Data: map[string]interface{}{"bcid": "SIM-BCID"}}
 }
 
-func (simIPC) PrepareVerify(operator, obd string) IPCResult {
+func (simIPC) PrepareVerify(operator, obd, bcid, mat, lot string) IPCResult {
 	return IPCResult{Success: true, Message: "verify prepared"}
 }
 
-func (simIPC) VerifyLabel(operator, obd string) IPCResult {
+func (simIPC) VerifyLabel(operator, obd, bcid, bc2d string) IPCResult {
 	return IPCResult{Success: true, Message: "label verified"}
 }
 

@@ -22,6 +22,20 @@ func Configure(c *config.IPCConfig) {
 	cfg = c
 }
 
+func RemoteServerConfig() (config.RemoteServerConfig, bool) {
+	if cfg == nil {
+		return config.RemoteServerConfig{}, false
+	}
+	return cfg.RemoteServer, true
+}
+
+func LabelRoot() string {
+	if cfg == nil || cfg.Labels.Root == "" {
+		return "LabelDL"
+	}
+	return cfg.Labels.Root
+}
+
 // Forward POSTs body to the Loftware endpoint on the remote server
 // configured via Configure, attaching HTTP Basic auth.
 func Forward(endpoint string, body []byte) ([]byte, int, error) {

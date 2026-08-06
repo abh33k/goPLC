@@ -283,8 +283,13 @@ func (e *Engine) PreparePrint(mat, lot string, quantity int32) error {
 	e.mu.RLock()
 	m2 := e.m2Engine
 	e.mu.RUnlock()
-	if m2 != nil && !m2.IsLoggedIn() {
-		return &PLCError{Code: 1017, Message: "M2 must be logged in before preparing print"}
+	if !e.sm.CanTransition(types.EventPreparePrint) {
+		return fmt.Errorf("cannot prepare print from state %s", e.GetCurrentState())
+	}
+	if m2 != nil {
+		if !m2.IsLoggedIn() || m2.sm.CurrentState() != types.LOGGED_IN || !m2.sm.CanTransition(types.EventPrepareVerify) {
+			return &PLCError{Code: 1017, Message: "M2 must be ready before preparing print"}
+		}
 	}
 
 	result := e.IPCPreparePrint(e.state.Batch.OBD, e.state.Batch.Workstation, mat, lot, quantity)
@@ -293,7 +298,17 @@ func (e *Engine) PreparePrint(mat, lot string, quantity int32) error {
 	}
 
 	if m2 != nil {
-		if err := m2.PrepareVerify(); err != nil {
+		e.mu.RLock()
+		provisional := e.state.Batch
+		provisional.Mat = mat
+		provisional.Lot = lot
+		provisional.Quantity = quantity
+		if bcid, ok := result.Data["bcid"].(string); ok {
+			provisional.BCID = bcid
+		}
+		e.mu.RUnlock()
+		m2.SyncBatch(provisional)
+		if err := m2.prepareVerifyLocal(); err != nil {
 			return fmt.Errorf("failed to prepare M2 verify: %w", err)
 		}
 	}
@@ -325,11 +340,7 @@ func (e *Engine) PreparePrint(mat, lot string, quantity int32) error {
 	return nil
 }
 
-func (e *Engine) PrepareVerify() error {
-	if !e.IPCPrepareVerify(e.state.Batch.OBD) {
-		return &PLCError{Code: 1014, Message: "IPC rejected prepare verify"}
-	}
-
+func (e *Engine) prepareVerifyLocal() error {
 	if err := e.sm.Transition(types.EventPrepareVerify); err != nil {
 		return err
 	}
@@ -338,8 +349,27 @@ func (e *Engine) PrepareVerify() error {
 	e.state.Prepared = true
 	e.state.LastUpdate = time.Now()
 	e.mu.Unlock()
-
 	e.notifyUpdate()
+	return nil
+}
+
+func (e *Engine) PrepareVerify() error {
+	if !e.IPCPrepareVerify(e.state.Batch.OBD) {
+		return &PLCError{Code: 1014, Message: "IPC rejected prepare verify"}
+	}
+	return e.prepareVerifyLocal()
+}
+
+func (e *Engine) VerifyLabel(bc2d string) error {
+	e.mu.RLock()
+	obd := e.state.Batch.OBD
+	e.mu.RUnlock()
+	if bc2d == "" {
+		return &PLCError{Code: 1019, Message: "BC2D is required"}
+	}
+	if !e.IPCVerifyLabel(obd, bc2d) {
+		return &PLCError{Code: 1020, Message: "IPC rejected label verification"}
+	}
 	return nil
 }
 
@@ -404,9 +434,13 @@ func (e *Engine) RunSameOBD() error {
 	}
 
 	e.mu.Lock()
+	obd := e.state.Batch.OBD
+	workstation := e.state.Batch.Workstation
+	e.state.Batch = types.Batch{}
+	e.state.Batch.OBD = obd
+	e.state.Batch.Workstation = workstation
 	e.state.Prepared = false
 	e.state.Running = false
-	e.state.Batch.LineCleared = false
 	e.state.QuantityCompleted = 0
 	e.state.ElapsedTimeMs = 0
 	e.state.LastUpdate = time.Now()

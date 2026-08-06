@@ -19,3 +19,6 @@ remoteServer:
 printers:
   "51": "192.168.1.51:9100"
   "52": "192.168.1.52:9100"
+
+labels:
+  root: "LabelDL"

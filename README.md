@@ -63,7 +63,9 @@ goPLC/
 │   └── internal/
 │       ├── bridge/                  # Loftware REST forwarding
 │       ├── handlers/                # IPC endpoint handlers and contracts
+│       ├── downloader/              # Authenticated label downloads
 │       ├── session/                 # Operator session state
+│       ├── verification/            # LBL parsing and verification state
 │       └── webui/                   # Embedded Logs/Sessions dashboard
 ├── config/
 │   ├── plc.yaml                     # PLC1 (:4840) + PLC2 (:4841) config
@@ -120,7 +122,7 @@ IDLE → LOGGED_IN → PREPARED → RUNNING → CYCLE_COMPLETED → (Acknowledge
 ### Interlocking Rules
 
 - **PreparePrint** requires M2 operator to be logged in AND IPC success
-- On successful PreparePrint, M2's PrepareVerify is triggered automatically
+- On successful PreparePrint, M2's batch is synced and M2 transitions locally to PREPARED
 - Both machines run together for the prepared quantity, at 200ms per label
 - M1 and M2 are independent after CYCLE_COMPLETED: M1 picks Run Same/New OBD, M2 operator acknowledges completion
 - Logout is available in every non-running state, including CYCLE_COMPLETED
@@ -190,6 +192,9 @@ Engine tests cover M1/M2 workflows, interlocking, quantity-based simultaneous cy
 - [x] IPC REST client/server integration with Loftware forwarding
 - [x] IPC sessions, ClearID/BCID propagation, and embedded dashboard
 - [x] IPC client, handler, bridge, and cross-process workflow contract tests
+- [x] Authenticated transactional label downloading during PreparePrint
+- [x] Persistent LBL verification and BC2D verification action
+- [x] Read-only IPC Batch dashboard with batch detail APIs
 - [x] Manager: Multi-PLC lifecycle, interlocking setup, HandleCycleStart
 - [x] HMI server: WebSocket with connWriter mutex, initial state on connect, state-based actions
 - [x] Web frontend: Side-by-side layout, state-driven rendering, conditional re-render (no input wiping), progress bars
@@ -200,11 +205,10 @@ Engine tests cover M1/M2 workflows, interlocking, quantity-based simultaneous cy
 ## Next Stage
 
 ### Label Lifecycle and Batch Tracking
-- [ ] Port label downloading into `LabelDL/`
-- [ ] Port print and verification tracking
-- [ ] Port `.lbl` parsing and ZPL preview generation
+- [ ] Port print tracking
+- [ ] Port print tracking and ZPL preview generation
 - [ ] Add batch detail and Confirm & Close APIs
-- [ ] Re-enable the IPC dashboard Batches tab
+- [ ] Add Confirm & Close behavior to the IPC dashboard
 
 ### Production Hardening
 - [ ] Add IPC status monitoring to the HMI

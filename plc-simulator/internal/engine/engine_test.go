@@ -62,6 +62,22 @@ func TestM2Workflow(t *testing.T) {
 	}
 }
 
+func TestVerifyLabel(t *testing.T) {
+	engine := NewEngine("PLC2", EngineTypePLC2, 100)
+	engine.Start()
+	defer engine.Stop()
+
+	if err := engine.Login("op2", "pass"); err != nil {
+		t.Fatalf("Login failed: %v", err)
+	}
+	if err := engine.VerifyLabel("LABEL-001"); err != nil {
+		t.Fatalf("VerifyLabel failed: %v", err)
+	}
+	if err := engine.VerifyLabel(""); err == nil {
+		t.Fatal("expected empty BC2D to fail")
+	}
+}
+
 func TestInterlocking(t *testing.T) {
 	m1 := NewEngine("PLC1", EngineTypePLC1, 100)
 	m2 := NewEngine("PLC2", EngineTypePLC2, 100)

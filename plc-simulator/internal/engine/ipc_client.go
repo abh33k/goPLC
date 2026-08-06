@@ -26,8 +26,8 @@ type ipcProvider interface {
 	ConfirmSample(operator, obd, workstation string) IPCResult
 	LineClear(operator, obd, workstation string) IPCResult
 	PreparePrint(operator, obd, workstation, mat, lot string, quantity int32) IPCResult
-	PrepareVerify(operator, obd string) IPCResult
-	VerifyLabel(operator, obd string) IPCResult
+	PrepareVerify(operator, obd, bcid, mat, lot string) IPCResult
+	VerifyLabel(operator, obd, bcid, bc2d string) IPCResult
 }
 
 var ipc ipcProvider = &httpIPC{}
@@ -118,12 +118,22 @@ func (c *httpIPC) PreparePrint(operator, obd, workstation, mat, lot string, quan
 	})
 }
 
-func (c *httpIPC) PrepareVerify(operator, obd string) IPCResult {
-	return c.call("/ipc/IPCPrepareVerify", map[string]interface{}{"OPERATOR": operator, "OBD": obd})
+func (c *httpIPC) PrepareVerify(operator, obd, bcid, mat, lot string) IPCResult {
+	payload := map[string]interface{}{"OPERATOR": operator, "OBD": obd}
+	if bcid != "" {
+		payload["BCID"] = bcid
+	}
+	if mat != "" {
+		payload["MAT"] = mat
+	}
+	if lot != "" {
+		payload["LOT"] = lot
+	}
+	return c.call("/ipc/IPCPrepareVerify", payload)
 }
 
-func (c *httpIPC) VerifyLabel(operator, obd string) IPCResult {
-	return c.call("/ipc/IPCVerifyLabel", map[string]interface{}{"OPERATOR": operator, "OBD": obd})
+func (c *httpIPC) VerifyLabel(operator, obd, bcid, bc2d string) IPCResult {
+	return c.call("/ipc/IPCVerifyLabel", map[string]interface{}{"OPERATOR": operator, "OBD": obd, "BCID": bcid, "BC2D": bc2d})
 }
 
 // --- Engine wrappers (replaced ipc_sim.go) ---
@@ -157,11 +167,17 @@ func (e *Engine) IPCPreparePrint(obd, workstation, mat, lot string, quantity int
 }
 
 func (e *Engine) IPCPrepareVerify(obd string) bool {
-	return ipc.PrepareVerify(e.operatorName(), obd).Success
+	e.mu.RLock()
+	batch := e.state.Batch
+	e.mu.RUnlock()
+	return ipc.PrepareVerify(e.operatorName(), obd, batch.BCID, batch.Mat, batch.Lot).Success
 }
 
-func (e *Engine) IPCVerifyLabel(obd string) bool {
-	return ipc.VerifyLabel(e.operatorName(), obd).Success
+func (e *Engine) IPCVerifyLabel(obd, bc2d string) bool {
+	e.mu.RLock()
+	bcid := e.state.Batch.BCID
+	e.mu.RUnlock()
+	return ipc.VerifyLabel(e.operatorName(), obd, bcid, bc2d).Success
 }
 
 func (e *Engine) operatorName() string {

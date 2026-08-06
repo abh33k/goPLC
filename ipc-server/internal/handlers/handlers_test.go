@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -25,10 +27,12 @@ type remoteRequest struct {
 }
 
 type fakeLoftware struct {
-	mu         sync.Mutex
-	responses  map[string]remoteResponse
-	requests   []remoteRequest
-	defaultRes remoteResponse
+	mu            sync.Mutex
+	responses     map[string]remoteResponse
+	requests      []remoteRequest
+	defaultRes    remoteResponse
+	baseURL       string
+	failDownloads bool
 }
 
 func newFakeLoftware() *fakeLoftware {
@@ -42,6 +46,23 @@ func newFakeLoftware() *fakeLoftware {
 }
 
 func (f *fakeLoftware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		if f.failDownloads {
+			http.Error(w, "download unavailable", http.StatusBadGateway)
+			return
+		}
+		switch r.URL.Path {
+		case "/labels/":
+			_, _ = io.WriteString(w, `<a href="batch.lbl">lbl</a><a href="label-1.prn">prn</a>`)
+		case "/labels/batch.lbl":
+			_, _ = io.WriteString(w, "CODE-1\nCODE-2\n")
+		case "/labels/label-1.prn":
+			_, _ = io.WriteString(w, "^XA^XZ")
+		default:
+			http.NotFound(w, r)
+		}
+		return
+	}
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		http.Error(w, "failed to read request", http.StatusBadRequest)
@@ -60,6 +81,9 @@ func (f *fakeLoftware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	response, ok := f.responses[endpoint]
 	if !ok {
 		response = f.defaultRes
+	}
+	if endpoint == "JnJGenerateLabels" && response.body["success"] == true {
+		response.body["download_url"] = f.baseURL + "/labels/"
 	}
 	f.mu.Unlock()
 
@@ -82,14 +106,18 @@ func (f *fakeLoftware) requestsSnapshot() []remoteRequest {
 	return result
 }
 
-func setupHandlerTest(t *testing.T, remote *fakeLoftware) {
+func setupHandlerTest(t *testing.T, remote *fakeLoftware) string {
 	t.Helper()
 	server := httptest.NewServer(remote)
+	remote.baseURL = server.URL
+	root := t.TempDir()
 	bridge.Configure(&config.IPCConfig{
 		RemoteServer: config.RemoteServerConfig{URL: server.URL + "/api"},
 		Printers:     config.PrinterConfig{},
+		Labels:       config.LabelConfig{Root: root},
 	})
 	t.Cleanup(server.Close)
+	return root
 }
 
 func requestJSON(t *testing.T, handler http.HandlerFunc, payload interface{}) (*httptest.ResponseRecorder, map[string]interface{}) {
@@ -144,7 +172,7 @@ func assertPayloadFields(t *testing.T, payload map[string]interface{}, expected 
 func TestLoginContract(t *testing.T) {
 	remote := newFakeLoftware()
 	remote.setResponse("JnJLogin", http.StatusOK, map[string]interface{}{"success": true, "message": "login successful"})
-	setupHandlerTest(t, remote)
+	_ = setupHandlerTest(t, remote)
 
 	status, response := requestJSON(t, Login, map[string]interface{}{"USER": "alice", "PSWD": "secret"})
 	if status.Code != http.StatusOK {
@@ -166,7 +194,7 @@ func TestLoginContract(t *testing.T) {
 func TestLoginFailureDoesNotCreateSession(t *testing.T) {
 	remote := newFakeLoftware()
 	remote.setResponse("JnJLogin", http.StatusUnauthorized, map[string]interface{}{"success": false, "message": "invalid credentials"})
-	setupHandlerTest(t, remote)
+	_ = setupHandlerTest(t, remote)
 
 	status, response := requestJSON(t, Login, map[string]interface{}{"USER": "bad-user", "PSWD": "bad-pass"})
 	if status.Code != http.StatusUnauthorized {
@@ -185,7 +213,7 @@ func TestSessionInjectionAndClearID(t *testing.T) {
 	remote.setResponse("JnJSearchOBD", http.StatusOK, map[string]interface{}{"success": true, "message": "OBD found"})
 	remote.setResponse("JnJGetSampleLabel", http.StatusOK, map[string]interface{}{"success": true, "message": "sample ready"})
 	remote.setResponse("JnJConfirmClearance", http.StatusOK, map[string]interface{}{"success": true, "message": "clearance confirmed", "clear_id": "CLEAR-123"})
-	setupHandlerTest(t, remote)
+	_ = setupHandlerTest(t, remote)
 	seedSession(t, "ALICE", &session.Session{User: "ALICE"})
 
 	status, response := requestJSON(t, SelectOBD, map[string]interface{}{"OPERATOR": "alice", "OBD": "OBD-123", "WKST": "51"})
@@ -222,7 +250,7 @@ func TestPreparePrintContractAndBCID(t *testing.T) {
 		"MAT":     "MAT-456",
 		"LOT":     "LOT-456",
 	})
-	setupHandlerTest(t, remote)
+	_ = setupHandlerTest(t, remote)
 	seedSession(t, "ALICE", &session.Session{User: "ALICE", OBD: "OBD-456", Workstation: "52"})
 
 	status, response := requestJSON(t, PreparePrint, map[string]interface{}{
@@ -250,10 +278,38 @@ func TestPreparePrintContractAndBCID(t *testing.T) {
 	}
 }
 
+func TestPreparePrintDownloadFailureDoesNotCommit(t *testing.T) {
+	remote := newFakeLoftware()
+	remote.failDownloads = true
+	setupHandlerTest(t, remote)
+	seedSession(t, "ALICE", &session.Session{User: "ALICE", OBD: "OBD-FAIL", Workstation: "51"})
+
+	status, response := requestJSON(t, PreparePrint, map[string]interface{}{
+		"OPERATOR": "alice",
+		"MAT":      "MAT-FAIL",
+		"LOT":      "LOT-FAIL",
+		"QTY":      "5",
+	})
+	if status.Code != http.StatusBadGateway || response["success"] != false {
+		t.Fatalf("response: status=%d response=%#v", status.Code, response)
+	}
+	operator := session.Get("ALICE")
+	if operator.BCID != "" || operator.Material != "" || operator.Lot != "" || operator.LabelQty != "" {
+		t.Fatalf("failed download committed session: %+v", operator)
+	}
+}
+
 func TestLocalHandlersAndLogout(t *testing.T) {
 	remote := newFakeLoftware()
-	setupHandlerTest(t, remote)
+	root := setupHandlerTest(t, remote)
 	seedSession(t, "ALICE", &session.Session{User: "ALICE", OBD: "OBD-789", BCID: "BCID-789"})
+	batchDir := filepath.Join(root, "OBD-789", "BCID-789")
+	if err := os.MkdirAll(batchDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(batchDir, "BCID-789.lbl"), []byte("LABEL-789\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	status, response := requestJSON(t, ConfirmSample, map[string]interface{}{"OPERATOR": "alice"})
 	if status.Code != http.StatusOK || response["success"] != true {
@@ -284,7 +340,7 @@ func TestLocalHandlersAndLogout(t *testing.T) {
 
 func TestHandlerValidation(t *testing.T) {
 	remote := newFakeLoftware()
-	setupHandlerTest(t, remote)
+	_ = setupHandlerTest(t, remote)
 
 	tests := []struct {
 		name    string
@@ -313,7 +369,7 @@ func TestHandlerValidation(t *testing.T) {
 func TestRemoteFailureIsReturned(t *testing.T) {
 	remote := newFakeLoftware()
 	remote.setResponse("JnJSearchOBD", http.StatusBadGateway, map[string]interface{}{"success": false, "message": "Loftware unavailable"})
-	setupHandlerTest(t, remote)
+	_ = setupHandlerTest(t, remote)
 	seedSession(t, "ALICE", &session.Session{User: "ALICE"})
 
 	status, response := requestJSON(t, SelectOBD, map[string]interface{}{"OPERATOR": "alice", "OBD": "OBD-FAIL", "WKST": "51"})

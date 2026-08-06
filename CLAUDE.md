@@ -12,7 +12,8 @@ tandem:
 
 The PLC simulator now uses a real HTTP IPC client. The IPC server forwards
 requests to Loftware over REST and exposes an embedded operational dashboard.
-The next major stage is porting the deferred label-download and batch lifecycle.
+Label downloading and verification are now implemented. The next major stage is
+porting deferred print tracking and batch lifecycle/dashboard behavior.
 
 ## Go Workspace (go.work, go 1.22)
 
@@ -65,9 +66,9 @@ RUNNING --cycleComplete--> CYCLE_COMPLETED --acknowledgeCompletion--> LOGGED_IN
 ```
 
 `printSample` is IPC-confirmed but does NOT transition (stays OBD_SELECTED until
-Confirm Sample). M1 `PreparePrint` calls IPC then `m2.PrepareVerify()` BEFORE
-the M1 transition (prevents half-committed state). M2 `AcknowledgeCompletion`
-clears M2's batch.
+Confirm Sample). M1 `PreparePrint` checks M2 readiness, then one successful
+IPC call prepares the downloaded batch and transitions both M1 and M2 to
+`PREPARED`. M2 `AcknowledgeCompletion` clears M2's batch.
 
 ## IPC Conventions
 
@@ -81,8 +82,8 @@ calls return `IPCResult` so `clear_id` and `bcid` can be stored in the batch.
 The M2 login interlock is enforced before M1 prepares print.
 
 `BCID` and `ClearID` are IPC-provided values stored in `types.Batch` and shown
-on both PLC screens. The IPC dashboard currently has Logs and Sessions tabs;
-the POC Batches tab remains deferred until label downloading is ported.
+on both PLC screens. The IPC dashboard has Logs, Sessions, and a read-only
+Batches tab. Print tracking and Confirm & Close remain deferred.
 
 ## Frontend Conventions
 
@@ -96,6 +97,7 @@ the POC Batches tab remains deferred until label downloading is ported.
   with 8px gap. Forms: label 30% / input 70% side by side.
 - `preset.ini` pre-populates input fields on load (`[M1]`/`[M2]` sections).
 - M2's batch data syncs from M1 via `Engine.SyncBatch` on PreparePrint.
+- Label files are stored under the configured `LabelDL` root during PreparePrint.
 
 ## Key Decisions (this phase)
 

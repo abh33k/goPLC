@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>IPC Server</title>
-  <link rel="stylesheet" href="/static/style.css?v=1">
+  <link rel="stylesheet" href="/static/style.css?v=2">
 </head>
 <body>
   <div class="header">
@@ -22,7 +22,7 @@
   <div class="tab-bar" id="tabBar">
     <span class="tab active" data-tab="logs">Logs</span>
     <span class="tab" data-tab="sessions">Sessions</span>
-    <span class="tab disabled" data-tab="batches">Batches</span>
+    <span class="tab" data-tab="batches">Batches</span>
   </div>
   <div class="main">
     <div id="tab-logs" class="tab-content active">
@@ -58,11 +58,14 @@
       <div class="batches-container">
         <div class="batches-header">
           <span>Batch Cards</span>
+          <span id="batch-count"></span>
         </div>
-        <div class="batches-empty">Batch card tracking requires the label-download backend and is not available yet.</div>
+        <div class="batches-table-wrap">
+          <div id="batch-list"><div class="batches-empty">No downloaded batches</div></div>
+        </div>
       </div>
     </div>
   </div>
-  <script src="/static/app.js?v=1"></script>
+  <script src="/static/app.js?v=2"></script>
 </body>
 </html>

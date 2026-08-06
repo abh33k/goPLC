@@ -5,12 +5,18 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 
+	"github.com/abheek/goPLC/ipc-server/internal/batches"
 	"github.com/abheek/goPLC/ipc-server/internal/bridge"
+	"github.com/abheek/goPLC/ipc-server/internal/downloader"
 	"github.com/abheek/goPLC/ipc-server/internal/logx"
 	"github.com/abheek/goPLC/ipc-server/internal/printer"
 	"github.com/abheek/goPLC/ipc-server/internal/session"
+	"github.com/abheek/goPLC/ipc-server/internal/verification"
 )
 
 func Health(w http.ResponseWriter, r *http.Request) {
@@ -19,6 +25,30 @@ func Health(w http.ResponseWriter, r *http.Request) {
 
 func Sessions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, session.Sessions())
+}
+
+func Batches(w http.ResponseWriter, r *http.Request) {
+	items, err := batches.List(bridge.LabelRoot())
+	if err != nil {
+		errResp(w, http.StatusInternalServerError, fmt.Sprintf("list batches: %v", err))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"batches": items})
+}
+
+func BatchDetail(w http.ResponseWriter, r *http.Request) {
+	obd := r.URL.Query().Get("obd")
+	bcid := r.URL.Query().Get("bcid")
+	if obd == "" || bcid == "" {
+		errResp(w, http.StatusBadRequest, "obd and bcid are required")
+		return
+	}
+	details, err := batches.Details(bridge.LabelRoot(), obd, bcid)
+	if err != nil {
+		errResp(w, http.StatusNotFound, fmt.Sprintf("batch detail unavailable: %v", err))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"obd": obd, "bcid": bcid, "details": details})
 }
 
 // --- helpers ---
@@ -355,16 +385,17 @@ func PreparePrint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	updated := *sess
 	if wkst := asString(payload, "WKST", "wkst"); wkst != "" {
-		sess.Workstation = wkst
+		updated.Workstation = wkst
 	}
 	if obd := asString(payload, "OBD", "obd"); obd != "" {
-		sess.OBD = obd
+		updated.OBD = obd
 	}
-	payload["WKST"] = sess.Workstation
-	payload["OBD"] = sess.OBD
-	payload["OPERATOR"] = sess.User
-	logx.Infof("PreparePrint: updated session WKST=%s OBD=%s OPERATOR=%s from payload", sess.Workstation, sess.OBD, sess.User)
+	payload["WKST"] = updated.Workstation
+	payload["OBD"] = updated.OBD
+	payload["OPERATOR"] = updated.User
+	logx.Infof("PreparePrint: updated session WKST=%s OBD=%s OPERATOR=%s from payload", updated.Workstation, updated.OBD, updated.User)
 
 	respBody, status, err := forward(w, "JnJGenerateLabels", payload)
 	if err != nil {
@@ -381,13 +412,62 @@ func PreparePrint(w http.ResponseWriter, r *http.Request) {
 			lot := pickField(resp, "LOT", "lot", "batch_no")
 			qty := asString(payload, "QTY", "qty")
 			bcid = pickField(resp, "bcid", "BCID", "batchCardID")
-			sess.Material = mat
-			sess.Lot = lot
-			sess.LabelQty = qty
-			sess.BCID = bcid
-			session.Set(operator, sess)
+			downloadURL := pickField(resp, "download_url", "downloadUrl")
+			if bcid == "" || downloadURL == "" {
+				writeJSON(w, http.StatusBadGateway, map[string]interface{}{"success": false, "message": "print response missing BCID or download URL"})
+				return
+			}
+			remote, configured := bridge.RemoteServerConfig()
+			if !configured {
+				errResp(w, http.StatusInternalServerError, "IPC bridge is not configured")
+				return
+			}
+			resolvedURL, resolveErr := downloader.ResolveURL(remote.URL, downloadURL)
+			if resolveErr != nil {
+				writeJSON(w, http.StatusBadGateway, map[string]interface{}{"success": false, "message": resolveErr.Error()})
+				return
+			}
+			manifest, downloadErr := downloader.New(remote, bridge.LabelRoot()).Download(r.Context(), resolvedURL, updated.OBD, bcid)
+			if downloadErr != nil {
+				logx.Errorf("PreparePrint: download error: %v", downloadErr)
+				writeJSON(w, http.StatusBadGateway, map[string]interface{}{"success": false, "message": fmt.Sprintf("label download failed: %v", downloadErr)})
+				return
+			}
+			updated.Material = mat
+			updated.Lot = lot
+			updated.LabelQty = qty
+			updated.BCID = bcid
+			quantity, _ := strconv.Atoi(qty)
+			if err := batches.WriteManifest(bridge.LabelRoot(), batches.Manifest{
+				OBD:             updated.OBD,
+				BCID:            updated.BCID,
+				Material:        updated.Material,
+				Lot:             updated.Lot,
+				Quantity:        quantity,
+				DownloadedAt:    time.Now(),
+				DownloadedFiles: manifest.Files,
+			}); err != nil {
+				logx.Errorf("PreparePrint: manifest error: %v", err)
+				_ = batches.Remove(bridge.LabelRoot(), updated.OBD, updated.BCID)
+				writeJSON(w, http.StatusInternalServerError, map[string]interface{}{"success": false, "message": fmt.Sprintf("batch manifest failed: %v", err)})
+				return
+			}
+			lblPath := filepath.Join(bridge.LabelRoot(), updated.OBD, updated.BCID, updated.BCID+".lbl")
+			codes, parseErr := verification.ParseLBL(lblPath)
+			if parseErr != nil {
+				_ = batches.Remove(bridge.LabelRoot(), updated.OBD, updated.BCID)
+				writeJSON(w, http.StatusBadGateway, map[string]interface{}{"success": false, "message": fmt.Sprintf("label verification data failed: %v", parseErr)})
+				return
+			}
+			if verifyErr := verification.New(bridge.LabelRoot()).Prepare(updated.BCID, updated.OBD, updated.Material, updated.Lot, codes); verifyErr != nil {
+				_ = batches.Remove(bridge.LabelRoot(), updated.OBD, updated.BCID)
+				writeJSON(w, http.StatusInternalServerError, map[string]interface{}{"success": false, "message": fmt.Sprintf("label verification data failed: %v", verifyErr)})
+				return
+			}
+			session.Set(operator, &updated)
+			logx.Infof("PreparePrint: downloaded %d files to %s", len(manifest.Files), manifest.Directory)
 			logx.Infof("PreparePrint: session updated WKST=%s OBD=%s BCID=%s MAT=%s LOT=%s QTY=%s for operator=%s",
-				sess.Workstation, sess.OBD, bcid, mat, lot, qty, operator)
+				updated.Workstation, updated.OBD, bcid, mat, lot, qty, operator)
 		}
 	}
 
@@ -421,12 +501,39 @@ func PrepareVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if sess.OBD == "" {
-		logx.Warnf("PrepareVerify: OBD not set in session for operator=%q (continue anyway)", operator)
+	updated := *sess
+	if obd := asString(payload, "OBD", "obd"); obd != "" {
+		updated.OBD = obd
 	}
-	logx.Infof("PrepareVerify: OBD=%s BCID=%s for operator=%s", sess.OBD, sess.BCID, operator)
+	if bcid := asString(payload, "BCID", "bcid"); bcid != "" {
+		updated.BCID = bcid
+	}
+	if mat := asString(payload, "MAT", "mat"); mat != "" {
+		updated.Material = mat
+	}
+	if lot := asString(payload, "LOT", "lot"); lot != "" {
+		updated.Lot = lot
+	}
 
-	writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "message": "verification prepared"})
+	if updated.OBD == "" || updated.BCID == "" {
+		errResp(w, http.StatusBadRequest, "no active print batch found, run PreparePrint first")
+		return
+	}
+	root := bridge.LabelRoot()
+	lblPath := filepath.Join(root, updated.OBD, updated.BCID, updated.BCID+".lbl")
+	codes, err := verification.ParseLBL(lblPath)
+	if err != nil {
+		errResp(w, http.StatusNotFound, "label code file not found")
+		return
+	}
+	if err := verification.New(root).Prepare(updated.BCID, updated.OBD, updated.Material, updated.Lot, codes); err != nil {
+		errResp(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	session.Set(operator, &updated)
+	logx.Infof("PrepareVerify: loaded %d label codes for BCID=%s OBD=%s operator=%s", len(codes), updated.BCID, updated.OBD, operator)
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "message": fmt.Sprintf("prepared %d label codes for verification", len(codes))})
 }
 
 func VerifyLabel(w http.ResponseWriter, r *http.Request) {
@@ -448,8 +555,28 @@ func VerifyLabel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	updated := *sess
+	if obd := asString(payload, "OBD", "obd"); obd != "" {
+		updated.OBD = obd
+	}
+	if bcid := asString(payload, "BCID", "bcid"); bcid != "" {
+		updated.BCID = bcid
+	}
+	if updated.OBD == "" || updated.BCID == "" {
+		errResp(w, http.StatusBadRequest, "no active print batch found")
+		return
+	}
 	bc2d := asString(payload, "BC2D", "bc2d")
-	logx.Infof("VerifyLabel: BC2D=%s verified for BCID=%s", bc2d, sess.BCID)
+	if bc2d == "" {
+		errResp(w, http.StatusBadRequest, "BC2D field is required")
+		return
+	}
+	if err := verification.New(bridge.LabelRoot()).Verify(updated.BCID, updated.OBD, bc2d); err != nil {
+		writeJSON(w, http.StatusOK, map[string]interface{}{"success": false, "message": err.Error()})
+		return
+	}
+	session.Set(operator, &updated)
+	logx.Infof("VerifyLabel: BC2D=%s verified for BCID=%s", bc2d, updated.BCID)
 	writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "message": "label verified"})
 }
 

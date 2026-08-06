@@ -68,4 +68,19 @@ body { font-family: var(--font); background: var(--canvas); color: var(--ink); d
 .log-ts { color: var(--muted-soft); margin-right: 8px; }
 .batches-container { flex: 1; margin: 24px; background: var(--canvas); border: 1px solid var(--hairline-soft); border-radius: 14px; box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden; }
 .batches-header { padding: 12px 20px; background: var(--surface-soft); border-bottom: 1px solid var(--hairline-soft); font-size: 13px; font-weight: 500; color: var(--muted); display: flex; justify-content: space-between; flex-shrink: 0; }
-.batches-empty { color: var(--muted-soft); font-size: 13px; text-align: center; padding: 48px; }
+.batches-table-wrap { flex: 1; overflow: auto; }
+.batches-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.batches-table th { background: var(--canvas); color: var(--muted); padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--hairline-soft); font-weight: 500; position: sticky; top: 0; white-space: nowrap; }
+.batches-table td { padding: 11px 14px; border-bottom: 1px solid var(--hairline-soft); color: var(--ink); white-space: nowrap; }
+.batches-table .bcid { color: var(--primary); font-weight: 600; font-family: var(--mono); }
+.batches-table .num { color: var(--success); font-family: var(--mono); }
+.batch-expand-btn { border: 0; background: transparent; color: var(--primary); cursor: pointer; font-size: 16px; width: 20px; }
+.batch-detail-row td { padding: 0 !important; background: var(--surface-soft); }
+.batch-detail-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.batch-detail-table th { color: var(--muted); padding: 8px 14px; text-align: left; font-weight: 500; }
+.batch-detail-table td { padding: 8px 14px; border-bottom: 1px solid var(--hairline-soft); }
+.badge-complete, .badge-progress { display: inline-block; padding: 3px 9px; border-radius: 9999px; font-size: 11px; font-weight: 600; }
+.badge-complete { background: var(--success-bg); color: var(--success); }
+.badge-progress { background: var(--warn-bg); color: var(--warn); }
+.batches-empty, .batches-error { color: var(--muted-soft); font-size: 13px; text-align: center; padding: 48px; }
+.batches-error { color: var(--error); }

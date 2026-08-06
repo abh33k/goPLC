@@ -253,6 +253,10 @@ func (s *Server) processAction(msg HMIMessage) PLCResponse {
 	case "prepareVerify":
 		err = eng.PrepareVerify()
 
+	case "verifyLabel":
+		bc2d, _ := msg.Data["bc2d"].(string)
+		err = eng.VerifyLabel(bc2d)
+
 	case "startCycle":
 		cycleTimeMs := int32(30000)
 		if ct, ok := msg.Data["cycleTimeMs"].(float64); ok {
