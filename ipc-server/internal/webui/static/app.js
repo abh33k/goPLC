@@ -107,12 +107,13 @@
         }
         var html = '<table class="batches-table"><thead><tr>' +
             '<th></th><th>OBD</th><th>BCID</th><th>MAT</th><th>LOT</th>' +
-            '<th>QTY</th><th>Files</th><th>Verified</th><th>Status</th></tr></thead><tbody>';
+            '<th>QTY</th><th>Files</th><th>Verified</th><th>Status</th><th style="width:120px">Close</th></tr></thead><tbody>';
         batches.forEach(function (batch) {
             var verified = batch.labels_verified + '/' + batch.labels_total;
             var complete = batch.labels_total > 0 && batch.labels_verified >= batch.labels_total;
             var status = complete ? '<span class="badge-complete">Verified</span>' :
                 '<span class="badge-progress">In Progress</span>';
+            var disabled = batch.labels_verified === 0 ? ' disabled' : '';
             html += '<tr>' +
                 '<td><button class="batch-expand-btn" data-obd="' + escapeHtml(batch.obd) + '" data-bcid="' + escapeHtml(batch.bcid) + '">+</button></td>' +
                 '<td>' + escapeHtml(batch.obd) + '</td>' +
@@ -123,6 +124,7 @@
                 '<td>' + escapeHtml(batch.downloaded_files) + '</td>' +
                 '<td class="num">' + escapeHtml(verified) + '</td>' +
                 '<td>' + status + '</td>' +
+                '<td><button class="batch-complete-btn' + disabled + '" onclick="completeBatch(\'' + escapeHtml(batch.obd) + '\',\'' + escapeHtml(batch.bcid) + '\',this)"' + disabled + '>Confirm &amp; Close</button></td>' +
                 '</tr>';
         });
         html += '</tbody></table>';
@@ -132,6 +134,60 @@
                 toggleBatchDetail(button);
             });
         });
+    }
+
+    function completeBatch(obd, bcid, btn) {
+        btn.disabled = true;
+        btn.textContent = '...';
+        fetch('/ipc/IPCCompleteBatch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ OPERATOR: loggedInUser, OBD: obd, BCID: bcid })
+        }).then(function (r) { return r.json(); }).then(function (data) {
+            if (data.success) {
+                loadBatches();
+            } else {
+                btn.disabled = false;
+                btn.textContent = 'Confirm & Close';
+                showConfirmDialog(data);
+            }
+        }).catch(function () {
+            btn.disabled = false;
+            btn.textContent = 'Confirm & Close';
+            showConfirmDialog({ message: 'Network error, try again' });
+        });
+    }
+
+    function showConfirmDialog(data) {
+        var overlay = document.getElementById('confirm-dialog-overlay');
+        if (!overlay) {
+            overlay = document.createElement('div');
+            overlay.id = 'confirm-dialog-overlay';
+            overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:1000;display:flex;align-items:center;justify-content:center';
+            document.body.appendChild(overlay);
+            overlay.addEventListener('click', function (e) {
+                if (e.target === overlay) overlay.remove();
+            });
+        }
+        var message = data.message || 'sync failed';
+        var detailsHtml = '';
+        var sr = data.server_response;
+        if (sr) {
+            var lines = [];
+            for (var key in sr) {
+                if (key === 'success' || key === 'message') continue;
+                lines.push('<div style="margin:2px 0"><strong>' + key + ':</strong> ' + JSON.stringify(sr[key], null, 2) + '</div>');
+            }
+            if (lines.length) detailsHtml = lines.join('');
+        }
+        var box = document.createElement('div');
+        box.style.cssText = 'background:#fff;border-radius:14px;padding:24px;max-width:520px;width:90%;box-shadow:rgba(0,0,0,0.02) 0 0 0 1px, rgba(0,0,0,0.04) 0 2px 6px, rgba(0,0,0,0.1) 0 4px 8px;font-family:\'Airbnb Cereal VF\',Circular,-apple-system,system-ui,Roboto,sans-serif;font-size:13px;line-height:1.5';
+        box.innerHTML = '<div style="font-size:16px;font-weight:600;margin-bottom:8px;color:#c13515">&#10006; Confirm &amp; Close Failed</div>' +
+            '<div style="margin-bottom:10px;color:#222222">' + escapeHtml(message) + '</div>' +
+            (detailsHtml ? '<div style="border-top:1px solid #ebebeb;padding-top:8px;margin-top:8px;color:#3f3f3f">' + detailsHtml + '</div>' : '') +
+            '<button onclick="this.closest(\'#confirm-dialog-overlay\').remove()" style="margin-top:16px;background:#ff385c;border:none;color:#fff;padding:10px 20px;font-family:\'Airbnb Cereal VF\',Circular,sans-serif;font-size:14px;font-weight:500;border-radius:8px;cursor:pointer">OK</button>';
+        overlay.innerHTML = '';
+        overlay.appendChild(box);
     }
 
     function toggleBatchDetail(button) {
@@ -231,6 +287,10 @@
 
     pollSessions();
     setInterval(pollSessions, 2000);
+
+    // --- Expose for onclick handlers in dynamically generated HTML ---
+    window.completeBatch = completeBatch;
+    window.showConfirmDialog = showConfirmDialog;
 
     // --- Restore login from localStorage ---
     var saved = localStorage.getItem('ipcUser');

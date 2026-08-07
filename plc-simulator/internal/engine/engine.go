@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"log"
 	"sync"
 	"time"
 
@@ -178,6 +179,7 @@ func (e *Engine) ApplyVerificationResult(boxID int, passed bool) {
 	if e.cell != nil {
 		e.cell.SetVerification(boxID, passed)
 	}
+	log.Printf("PLC SYNC → verifyCallback boxID=%d passed=%v", boxID, passed)
 }
 
 // SetAcknowledgeCallback connects M2 acknowledgement to M1 completion.
@@ -203,6 +205,7 @@ func (e *Engine) CompletePendingCycle() {
 	e.state.LastUpdate = time.Now()
 	e.mu.Unlock()
 
+	log.Printf("PLC CYCLE → M1Complete %s", e.state.PLCID)
 	if err := e.sm.Transition(types.EventCycleComplete); err == nil {
 		e.notifyUpdate()
 	}
@@ -257,6 +260,7 @@ func (e *Engine) ipcDispatcher() {
 func (e *Engine) postPrint(op string, flag int) {
 	select {
 	case e.ipcTasks <- ipcTask{kind: ipcTaskPrint, operator: op, flag: flag}:
+		log.Printf("PLC ASYNC → postPrint FLAG=%d %s", flag, e.state.PLCID)
 	default:
 	}
 }
@@ -268,6 +272,9 @@ func (e *Engine) postVerify(op, code string) {
 func (e *Engine) postVerifyForBox(op string, boxID int, code string) {
 	select {
 	case e.ipcTasks <- ipcTask{kind: ipcTaskVerify, operator: op, code: code, boxID: boxID}:
+		if boxID != 0 {
+			log.Printf("PLC ASYNC → postVerify boxID=%d code=%s", boxID, code)
+		}
 	default:
 	}
 }
@@ -319,6 +326,7 @@ func (e *Engine) handleIPCReply(r ipcReply) {
 	if r.kind == ipcTaskVerify && r.boxID != 0 {
 		callback := e.verificationCallback
 		e.mu.Unlock()
+		log.Printf("PLC ASYNC → verifyReply boxID=%d result=%v", r.boxID, r.res.Success)
 		if callback != nil {
 			callback(r.boxID, r.res.Success)
 		}
@@ -365,12 +373,15 @@ func (e *Engine) handleIPCReply(r ipcReply) {
 			ex.dispenseOn = true
 		}
 		e.state.LastUpdate = time.Now()
+		log.Printf("PLC ASYNC → printReply seq=%d labelCode=%s labelsPrinted=%d complete=%v",
+			ex.currentSeq, ex.currentLabelCode, e.state.Batch.LabelsPrinted, ex.printDone)
 	case ipcTaskVerify:
 		ex.pendingScan = false
 		ex.gateOn = true
 		ex.gatePass = r.res.Success
 		ex.notify = true
 		e.state.LastUpdate = time.Now()
+		log.Printf("PLC ASYNC → verifyReply gatePass=%v", r.res.Success)
 	}
 	e.mu.Unlock()
 }
@@ -524,6 +535,7 @@ func (e *Engine) executeTick() {
 		ex.faultType = "pick"
 		e.faultType = "pick"
 		notify = true
+		log.Printf("PLC CELL → pickFault")
 	}
 	ex.prevPickFailed = pickFailed
 
@@ -532,6 +544,7 @@ func (e *Engine) executeTick() {
 		ex.faultType = "print"
 		e.faultType = "print"
 		notify = true
+		log.Printf("PLC CELL → printerFault")
 	}
 
 	// Printing chain.
@@ -579,6 +592,8 @@ func (e *Engine) executeTick() {
 		e.state.ElapsedTimeMs = e.state.CycleTimeMs
 		pendingAcknowledgement = true
 		notify = true
+		log.Printf("PLC CYCLE → beltDrained awaitingM2 applied=%d scanned=%d passed=%d rejected=%d",
+			applied, scanned, passed, rejected)
 	}
 
 	e.state.LastUpdate = time.Now()
@@ -591,6 +606,7 @@ func (e *Engine) executeTick() {
 
 	if m2 := e.GetM2Engine(); m2 != nil {
 		for _, scan := range scanEvents {
+			log.Printf("PLC CELL → scan boxID=%d code=%s readOK=%v", scan.BoxID, scan.BC2D, scan.ReadOK)
 			m2.VerifyScannedBox(op, scan)
 		}
 	}
@@ -691,6 +707,8 @@ func (e *Engine) Login(username, password string) error {
 		return &PLCError{Code: 1013, Message: "IPC rejected login"}
 	}
 
+	log.Printf("PLC STATE → Login operator=%s", username)
+
 	if err := e.sm.Transition(types.EventLogin); err != nil {
 		return err
 	}
@@ -724,6 +742,8 @@ func (e *Engine) SelectOBD(obd, workstation string) error {
 		return &PLCError{Code: 1006, Message: "IPC rejected OBD selection"}
 	}
 
+	log.Printf("PLC STATE → SelectOBD OBD=%s WKST=%s", obd, workstation)
+
 	e.mu.Lock()
 	e.state.Batch.OBD = obd
 	e.state.Batch.Workstation = workstation
@@ -738,6 +758,7 @@ func (e *Engine) PrintSample() error {
 	if !e.IPCPrintSample(e.state.Batch.OBD, e.state.Batch.Workstation) {
 		return &PLCError{Code: 1007, Message: "IPC rejected print sample"}
 	}
+	log.Printf("PLC STATE → PrintSample")
 	return nil
 }
 
@@ -745,6 +766,8 @@ func (e *Engine) ConfirmSample() error {
 	if !e.IPCConfirmSample(e.state.Batch.OBD, e.state.Batch.Workstation) {
 		return &PLCError{Code: 1011, Message: "IPC rejected confirm sample"}
 	}
+
+	log.Printf("PLC STATE → ConfirmSample")
 
 	if err := e.sm.Transition(types.EventConfirmSample); err != nil {
 		return err
@@ -769,6 +792,8 @@ func (e *Engine) ClearLine() error {
 	if !result.Success {
 		return &PLCError{Code: 1012, Message: "IPC rejected line clear"}
 	}
+
+	log.Printf("PLC STATE → ClearLine")
 
 	if err := e.sm.Transition(types.EventClearLine); err != nil {
 		return err
@@ -807,6 +832,8 @@ func (e *Engine) PreparePrint(mat, lot string, quantity int32) error {
 	if !result.Success {
 		return &PLCError{Code: 1010, Message: "IPC rejected prepare print"}
 	}
+
+	log.Printf("PLC STATE → PreparePrint qty=%d", quantity)
 
 	if m2 != nil {
 		e.mu.RLock()
@@ -868,6 +895,7 @@ func (e *Engine) PrepareVerify() error {
 	if !e.IPCPrepareVerify(e.state.Batch.OBD) {
 		return &PLCError{Code: 1014, Message: "IPC rejected prepare verify"}
 	}
+	log.Printf("PLC STATE → PrepareVerify")
 	return e.prepareVerifyLocal()
 }
 
@@ -878,6 +906,7 @@ func (e *Engine) VerifyLabel(bc2d string) error {
 	if !e.IPCVerifyLabel(bc2d) {
 		return &PLCError{Code: 1020, Message: "IPC rejected label verification"}
 	}
+	log.Printf("PLC STATE → VerifyLabel BC2D=%s", bc2d)
 	return nil
 }
 
@@ -888,6 +917,7 @@ func (e *Engine) SyncBatch(batch types.Batch) {
 	e.state.LastUpdate = time.Now()
 	e.mu.Unlock()
 	e.notifyUpdate()
+	log.Printf("PLC SYNC → SyncBatch OBD=%s BCID=%s QTY=%d", batch.OBD, batch.BCID, batch.Quantity)
 }
 
 // SyncExecuteStats copies live verification outcomes from M1 to M2 so its
@@ -901,6 +931,7 @@ func (e *Engine) SyncExecuteStats(applied, scanned, passed, rejected int32) {
 	e.state.LastUpdate = time.Now()
 	e.mu.Unlock()
 	e.notifyUpdate()
+	log.Printf("PLC SYNC → SyncStats applied=%d scanned=%d passed=%d rejected=%d", applied, scanned, passed, rejected)
 }
 
 // GetExecuteStats returns the applied/scanned/passed/rejected counters shown
@@ -936,6 +967,7 @@ func (e *Engine) ResetError() error {
 	e.state.LastUpdate = time.Now()
 	e.mu.Unlock()
 	e.notifyUpdate()
+	log.Printf("PLC FAULT → ResetError %s", e.state.PLCID)
 	return nil
 }
 
@@ -973,6 +1005,7 @@ func (e *Engine) EmergencyStop() error {
 		return err
 	}
 	e.notifyUpdate()
+	log.Printf("PLC STATE → EmergencyStop %s", e.state.PLCID)
 	return nil
 }
 
@@ -1013,6 +1046,7 @@ func (e *Engine) ResetSystem() error {
 		return err
 	}
 	e.notifyUpdate()
+	log.Printf("PLC STATE → ResetSystem %s", e.state.PLCID)
 	return nil
 }
 
@@ -1138,6 +1172,7 @@ func (e *Engine) MirrorComplete() error {
 	e.mirrorCycle = false
 	e.mu.Unlock()
 
+	log.Printf("PLC CYCLE → M2Complete %s", e.state.PLCID)
 	e.cycleComplete()
 	if err := e.sm.Transition(types.EventCycleComplete); err != nil {
 		return err
@@ -1201,6 +1236,7 @@ func (e *Engine) startExecute(cycleTimeMs int32) error {
 	e.mu.Unlock()
 
 	e.notifyUpdate()
+	log.Printf("PLC STATE → StartCycle qty=%d labelsTotal=%d", quantity, ex.labelsTotal)
 	return nil
 }
 
@@ -1233,6 +1269,7 @@ func (e *Engine) RunSameOBD() error {
 	e.state.LastUpdate = time.Now()
 	e.mu.Unlock()
 	e.notifyUpdate()
+	log.Printf("PLC STATE → RunSameOBD OBD=%s", obd)
 	return nil
 }
 
@@ -1251,6 +1288,7 @@ func (e *Engine) RunNewOBD() error {
 	e.state.LastUpdate = time.Now()
 	e.mu.Unlock()
 	e.notifyUpdate()
+	log.Printf("PLC STATE → RunNewOBD")
 	return nil
 }
 
@@ -1271,6 +1309,7 @@ func (e *Engine) AcknowledgeCompletion() error {
 	e.state.LastUpdate = time.Now()
 	e.mu.Unlock()
 	e.notifyUpdate()
+	log.Printf("PLC STATE → AcknowledgeCompletion")
 	if callback != nil {
 		callback()
 	}

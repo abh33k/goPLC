@@ -24,6 +24,112 @@ func Health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]interface{}{"status": "ok"})
 }
 
+func CompleteBatch(w http.ResponseWriter, r *http.Request) {
+	payload := readPayload(w, r)
+	if payload == nil {
+		return
+	}
+
+	obd := asString(payload, "OBD", "obd")
+	bcid := asString(payload, "BCID", "bcid")
+	if obd == "" || bcid == "" {
+		errResp(w, http.StatusBadRequest, "obd and bcid required")
+		return
+	}
+
+	dir := filepath.Join(bridge.LabelRoot(), obd, bcid)
+	verifyFile := filepath.Join(dir, bcid+".verify.json")
+	verifyData, err := os.ReadFile(verifyFile)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"success": false,
+			"synced":  0,
+			"total":   0,
+			"message": "verification data not found",
+		})
+		return
+	}
+
+	var vt struct {
+		MAT    string `json:"mat"`
+		LOT    string `json:"lot"`
+		Labels []struct {
+			LabelCode string `json:"label_code"`
+			Verified  bool   `json:"verified"`
+		} `json:"labels"`
+	}
+	if err := json.Unmarshal(verifyData, &vt); err != nil {
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"success": false,
+			"synced":  0,
+			"total":   0,
+			"message": "invalid verification data",
+		})
+		return
+	}
+
+	var completions []string
+	for _, l := range vt.Labels {
+		if l.Verified {
+			completions = append(completions, l.LabelCode)
+		}
+	}
+
+	if len(completions) == 0 {
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"success": false,
+			"synced":  0,
+			"total":   0,
+			"message": "no verified labels to sync",
+		})
+		return
+	}
+
+	forwardPayload := map[string]interface{}{
+		"OBD":         obd,
+		"BCID":        bcid,
+		"completions": completions,
+	}
+
+	logx.Infof("CompleteBatch: -> SERVER JnJConfirmCompletion: obd=%s bcid=%s completions=%d", obd, bcid, len(completions))
+	respBody, statusCode, fErr := forward(w, "JnJConfirmCompletion", forwardPayload)
+	if fErr != nil {
+		return
+	}
+
+	var serverResp map[string]interface{}
+	ok := false
+	if json.Unmarshal(respBody, &serverResp) == nil {
+		if s, _ := serverResp["success"].(bool); s {
+			ok = true
+		}
+	}
+
+	if ok {
+		if err := os.RemoveAll(dir); err != nil {
+			logx.Errorf("CompleteBatch: remove batch directory: %v", err)
+		}
+	}
+
+	resp := map[string]interface{}{
+		"success": ok,
+		"synced":  len(completions),
+		"total":   len(completions),
+	}
+	if ok {
+		resp["message"] = "all verified labels synced"
+	} else {
+		resp["server_response"] = serverResp
+		if msg, _ := serverResp["message"].(string); msg != "" {
+			resp["message"] = msg
+		} else {
+			resp["message"] = "sync failed, try again"
+		}
+	}
+
+	writeJSON(w, statusOrOK(statusCode), resp)
+}
+
 func Sessions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, session.Sessions())
 }

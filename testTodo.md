@@ -27,7 +27,7 @@ of adding test code unless automation is explicitly requested.
 - [ ] Confirm PreparePrint is blocked when M2 is not logged in.
 - [ ] Confirm M2 not ready causes no IPC request and no label download.
 - [ ] Confirm successful IPCPreparePrint transitions both M1 and M2 to PREPARED.
-- [ ] Confirm M2 does not make a separate PrepareVerify IPC request during M1 PreparePrint.
+- [x] Confirm M2 makes a separate PrepareVerify IPC request during M1 PreparePrint.
 - [ ] Confirm logout is blocked while a cycle is running.
 - [ ] Confirm Run Same OBD and Run New OBD reset the expected batch fields.
 
@@ -58,17 +58,50 @@ of adding test code unless automation is explicitly requested.
 ### Verification
 
 - [ ] Complete PrepareVerify after a successful PreparePrint.
-- [ ] Confirm verification data is initialized during successful PreparePrint.
-- [ ] Confirm PrepareVerify reads BC2D codes from `<BCID>.lbl`.
+- [ ] Confirm PrepareVerify reads BC2D codes from `<BCID>.lbl` and creates `<BCID>.verify.json`.
+- [ ] Confirm verification data is no longer created during PreparePrint (removed to PrepareVerify).
 - [ ] Confirm PrepareVerify fails when no active OBD or BCID exists.
 - [ ] Confirm PrepareVerify fails when the `.lbl` file is missing.
 - [ ] Verify a valid BC2D code through the HMI/API `verifyLabel` action.
 - [ ] Confirm the verified BC2D is recorded in `<BCID>.verify.json` with a timestamp.
 - [ ] Confirm an unknown BC2D is rejected.
 - [ ] Confirm a duplicate BC2D verification is rejected.
+- [ ] Confirm blank scan is logged as `IPCVerifyCalled {"BC2D":"",...}` and returns failure.
 - [ ] Restart the IPC server and confirm previous verification state is retained.
 - [ ] Verify using separate M1 and M2 operators.
 - [ ] Confirm verification state is isolated between different OBD/BCID batches.
+
+### Label Code Flow
+
+- [ ] Confirm each `IPCPrintRequest` returns a unique `labelCode`.
+- [ ] Confirm the pasted box code matches the `labelCode` from the print response.
+- [ ] Confirm the scanned BC2D matches the IPC verification request payload.
+- [ ] Confirm the first box receives CODE-1, not CODE-2 (no overwrite race).
+- [ ] Confirm the last box receives the correct final code.
+- [ ] Confirm paste failure retains the same label code for retry.
+
+### M2 Completion Interlock
+
+- [ ] Confirm M2 reaches CYCLE_COMPLETED before M1.
+- [ ] Confirm M1 stays RUNNING after all boxes drain.
+- [ ] Confirm M1 transitions to CYCLE_COMPLETED only after M2 AcknowledgeCompletion.
+- [ ] Confirm Run Same/Run New OBD works after M2 acknowledgement.
+
+### Animation Panel
+
+- [ ] Confirm SCANNED LABELCODE shows the last scanned code during a cycle.
+- [ ] Confirm SCANNED LABELCODE clears to `--` on new cycle start.
+- [ ] Confirm AUTO FEED toggle starts/stops 3-second box feeding.
+- [ ] Confirm boxes move continuously (no stop at robot/scanner) in the canvas.
+- [ ] Confirm robot tracks and pastes on moving boxes visually.
+
+### Application Logging
+
+- [ ] Start both servers and confirm `applogs/YYYY-MM-DD.ipc.log` and `.plc.log` exist.
+- [ ] Confirm standard `log.Printf` output appears in the PLC log file.
+- [ ] Confirm structured `IPCVerifyCalled` entries appear in the IPC log file.
+- [ ] Confirm log files roll over when the system date changes (or by testing date shift).
+- [ ] Confirm console output still works after log file rotation.
 
 ### Batch Dashboard
 

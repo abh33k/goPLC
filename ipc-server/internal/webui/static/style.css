@@ -84,3 +84,6 @@ body { font-family: var(--font); background: var(--canvas); color: var(--ink); d
 .badge-progress { background: var(--warn-bg); color: var(--warn); }
 .batches-empty, .batches-error { color: var(--muted-soft); font-size: 13px; text-align: center; padding: 48px; }
 .batches-error { color: var(--error); }
+.batch-complete-btn { background: var(--primary); border: none; color: var(--canvas); padding: 6px 14px; font-family: var(--font); font-size: 12px; font-weight: 500; border-radius: 8px; cursor: pointer; white-space: nowrap; transition: background 0.2s; }
+.batch-complete-btn:hover { background: var(--primary-active); }
+.batch-complete-btn:disabled { background: var(--primary-disabled); cursor: default; }

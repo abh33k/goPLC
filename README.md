@@ -1,79 +1,103 @@
-# GoPLC - PLC and HMI Simulator
+# goPLC — PLC & HMI Simulator
 
-A Go-based dual-PLC simulator with a unified HMI web interface, modeled after the OMRON NX102. Implements two production workflows — **Label Print & Apply (M1)** and **Label Verification (M2)** — with interlocking via an IPC server.
+A Go-based dual-PLC simulator with a unified HMI web interface and live factory
+animation. Implements two production workflows — **Label Print & Apply (M1)**
+and **Label Verification (M2)** — with interlocking via an IPC server that
+bridges to Loftware SLH over REST.
 
 ## Architecture
 
 ```
-┌──────────────────────────────────────────────┐
-│              Web Browser (HMI)               │
-│         http://localhost:8081                 │
-│   ┌──────────────────┬──────────────────┐    │
-│   │  M1: Print/Apply │ M2: Verification │    │
-│   │  (PLC1)          │ (PLC2)           │    │
-│   └──────────────────┴──────────────────┘    │
-└─────────────────────┬────────────────────────┘
-                      │ WebSocket
-┌─────────────────────┴────────────────────────┐
-│            PLC + HMI Server                  │
-│       plc-simulator/cmd/server               │
-│  ┌──────────────┐    ┌──────────────┐        │
-│  │  PLC1 Engine │    │  PLC2 Engine │        │
-│  │  TCP :4840   │    │  TCP :4841   │        │
-│  └──────────────┘    └──────────────┘        │
-│         │                    │               │
-│         └────────┬───────────┘               │
-│                  │ Interlocking              │
-│                  ▼                           │
-│         ┌──────────────┐                     │
-│         │ IPC Server   │ REST bridge + HMI   │
-│         └──────────────┘                     │
-└──────────────────────┬───────────────────────┘
-                       │ OPC UA / REST API
-                       ▼
-              ┌────────────────┐
-              │ Remote Server  │
-              │ (Loftware SLH) │
-              └────────────────┘
+┌────────────────────────────────────────────────────────┐
+│                     Web Browser (HMI)                  │
+│                  http://localhost:8081                   │
+│   ┌──────────────────────┬─────────────────────────┐   │
+│   │  M1: Print/Apply     │  M2: Verification       │   │
+│   │  (PLC1)              │  (PLC2)                 │   │
+│   └──────────────────────┴─────────────────────────┘   │
+│   ┌──────────────────────────────────────────────────┐  │
+│   │              Live Animation Canvas               │  │
+│   │  conveyor · robot · scanner · sorter · boxes     │  │
+│   │  AUTO FEED toggle · SCANNED LABELCODE display    │  │
+│   └──────────────────────────────────────────────────┘  │
+└─────────────────────────┬──────────────────────────────┘
+                          │ WebSocket (50ms)
+┌─────────────────────────┴──────────────────────────────┐
+│              PLC + HMI Server (plc-simulator)          │
+│  ┌─────────────┐  ┌─────────────┐  ┌────────────────┐  │
+│  │ PLC1 Engine │  │ PLC2 Engine │  │ Cell Simulation │  │
+│  │ TCP :4840   │  │ TCP :4841   │  │ printer · robot │  │
+│  └─────────────┘  └─────────────┘  │ conveyor·scanner│  │
+│         │               │          │ sorter          │  │
+│         └───────┬───────┘          └────────────────┘  │
+│                 │ Interlocking                          │
+│                 ▼                                      │
+│         ┌────────────────┐                              │
+│         │  IPC Client    │  HTTP async dispatcher       │
+│         └────────────────┘                              │
+└──────────────────────────┬──────────────────────────────┘
+                           │ HTTP REST :18500
+┌──────────────────────────┴──────────────────────────────┐
+│              IPC Server (ipc-server)                    │
+│  ┌───────────┐  ┌──────────────┐  ┌────────────────┐   │
+│  │ Sessions  │  │ Handlers     │  │ Verification   │   │
+│  │           │  │ (routes)     │  │ Store (.verify) │   │
+│  └───────────┘  └──────────────┘  └────────────────┘   │
+│         │              │                                  │
+│         └──────┬───────┘                                  │
+│                │ Bridge                                   │
+│                ▼                                          │
+│         ┌──────────────────┐                              │
+│         │ Loftware SLH     │  JnJ REST endpoints          │
+│         └──────────────────┘                              │
+└──────────────────────────────────────────────────────────┘
+
+applogs/
+├── YYYY-MM-DD.plc.log       (daily-rotating PLC logs)
+└── YYYY-MM-DD.ipc.log       (daily-rotating IPC logs)
 ```
 
 ## Project Structure
 
 ```
 goPLC/
-├── go.work                          # Go workspace (shared, plc-simulator, ipc-server)
-├── shared/                          # Shared libraries
-│   ├── types/types.go               # States, events, PLCState, InterlockData
-│   ├── workflow/state.go            # State machines (M1 8-state, M2 4-state)
-│   ├── config/config.go             # YAML config structs
-│   ├── session/                     # Session management
-│   └── logging/                     # Structured logging
-├── plc-simulator/                   # PLC + HMI application
-│   ├── cmd/server/main.go           # Unified entry point
+├── go.work                              # Go workspace
+├── shared/                              # Shared libraries
+│   ├── types/                           # States, events, PLCState, I/O map
+│   ├── workflow/                        # M1/M2 state machines
+│   ├── config/                          # YAML config structs
+│   ├── session/                         # Session management
+│   └── logging/                         # In-memory buffer + daily file writer
+├── plc-simulator/                       # PLC + HMI + cell simulation
+│   ├── cmd/server/main.go               # Unified entry point
 │   ├── internal/
-│   │   ├── engine/engine.go         # PLC scan cycle engine (PLC1 & PLC2 types)
-│   │   ├── engine/ipc_client.go     # HTTP client for the IPC server
-│   │   ├── manager/manager.go       # Multi-PLC manager with interlocking
-│   │   └── hmi/server.go            # HTTP + WebSocket server
+│   │   ├── engine/                      # Scan cycle, async IPC dispatcher
+│   │   ├── engine/ipc_client.go         # HTTP client for IPC server
+│   │   ├── cell/                        # Device simulation model
+│   │   │   ├── cell.go                  # Container, Advance(), counters
+│   │   │   ├── printer.go               # Idle → printing → ready → plate-empty
+│   │   │   ├── robot.go                 # Idle → picking → waiting → tracking → pasting
+│   │   │   ├── conveyor.go              # Continuous belt with phase positions
+│   │   │   ├── scanner.go               # Code decode with configurable fail rate
+│   │   │   └── sorter.go                # Pass/reject routing
+│   │   ├── manager/                     # Multi-PLC lifecycle, interlocking
+│   │   └── hmi/                         # HTTP + WebSocket server
 │   └── web/static/
-│       ├── index.html               # Side-by-side HMI layout
-│       └── js/app.js                # WebSocket client, state-based UI
-├── ipc-server/                      # IPC REST bridge and dashboard
-│   ├── cmd/ipc/main.go              # IPC server entry point and routes
+│       ├── index.html                   # Side-by-side PLC panels + animation pane
+│       └── js/app.js                    # WebSocket client, canvas renderer
+├── ipc-server/                          # IPC REST bridge and dashboard
+│   ├── cmd/ipc/main.go                  # IPC server entry point
 │   └── internal/
-│       ├── bridge/                  # Loftware REST forwarding
-│       ├── handlers/                # IPC endpoint handlers and contracts
-│       ├── downloader/              # Authenticated label downloads
-│       ├── session/                 # Operator session state
-│       ├── verification/            # LBL parsing and verification state
-│       └── webui/                   # Embedded Logs/Sessions dashboard
-├── config/
-│   ├── plc.yaml                     # PLC1 (:4840) + PLC2 (:4841) config
-│   └── ipc.yaml                     # IPC config
-└── scripts/
-    ├── run-server.sh                # Build, stop, and run PLC server
-    ├── run-ipc.sh                   # Build, stop, and run IPC server
-    └── run-all.sh                   # Run all services
+│       ├── bridge/                      # Loftware REST forwarding
+│       ├── handlers/                    # IPC endpoint handlers
+│       ├── downloader/                  # Authenticated label downloads
+│       ├── session/                     # Operator session state
+│       ├── verification/                # LBL parsing, verify.json store
+│       ├── printer/                     # TCP print simulation
+│       └── webui/                       # Embedded dashboard (Logs/Sessions/Batches)
+├── applogs/                             # Daily-rotating log output
+├── config/                              # YAML configuration files
+└── scripts/                             # run-server.sh, run-ipc.sh, run-all.sh
 ```
 
 ## Quick Start
@@ -81,137 +105,230 @@ goPLC/
 ### Prerequisites
 
 - Go 1.22+
+- `GOTOOLCHAIN=local` in your environment
 
 ### Build and Run
 
 ```bash
-# Run the unified PLC + HMI server
-./scripts/run-server.sh
-
-# Run the IPC bridge and dashboard
+# Run the combined IPC server (bridge + dashboard)
 ./scripts/run-ipc.sh
 
-# Or manually
-GOTOOLCHAIN=local go build -o bin/server ./plc-simulator/cmd/server
-./bin/server --port 8081 --m1-port 4840 --m2-port 4841 --web-root .
+# Run the PLC + HMI server
+./scripts/run-server.sh
+```
+
+Or manually:
+
+```bash
+cd /home/abheek/projects/goPLC
+
+# Build the binary
+GOTOOLCHAIN=local go build -o bin/plcserver ./plc-simulator/cmd/server
+
+# Run with custom ports
+./bin/plcserver -web-root . -port 8081 -m1-port 4840 -m2-port 4841
+
+# Run with custom log directory
+./bin/plcserver -log-dir /var/log/goplc
 ```
 
 ### Access
 
-- **HMI**: http://localhost:8081
-- **PLC1 TCP**: localhost:4840
-- **PLC2 TCP**: localhost:4841
-- **IPC dashboard**: http://localhost:18500
+| Service | URL |
+|---------|-----|
+| HMI | http://localhost:8081 |
+| IPC dashboard | http://localhost:18500 |
+| PLC1 TCP | localhost:4840 |
+| PLC2 TCP | localhost:4841 |
 
 ## Workflows
 
 ### M1 — Label Print & Apply (PLC1)
 
 ```
-IDLE → LOGGED_IN → OBD_SELECTED → SAMPLE_CONFIRMED → LINE_CLEARED → PREPARED → RUNNING → CYCLE_COMPLETED
-                                                                                                               ├─ Run same OBD → SAMPLE_CONFIRMED
-                                                                                                               └─ Run new OBD → LOGGED_IN
+IDLE → LOGGED_IN → OBD_SELECTED → SAMPLE_CONFIRMED → LINE_CLEARED → PREPARED
+  → RUNNING → (M2 completes first) → CYCLE_COMPLETED
+                                        ├─ Run same OBD → SAMPLE_CONFIRMED
+                                        └─ Run new OBD → LOGGED_IN
 ```
 
 ### M2 — Label Verification (PLC2)
 
 ```
-IDLE → LOGGED_IN → PREPARED → RUNNING → CYCLE_COMPLETED → (Acknowledge Completion) → LOGGED_IN
+IDLE → LOGGED_IN → PREPARED → RUNNING → CYCLE_COMPLETED
+  → (Acknowledge Completion) → LOGGED_IN
 ```
 
-### Interlocking Rules
+M2 uses `StartMirrorCycle` — no independent countdown. M1 reaches its
+belt-drained state first, transitions M2 to CYCLE_COMPLETED, and stays RUNNING
+until the operator acknowledges M2. Only then does M1 finish.
 
-- **PreparePrint** requires M2 operator to be logged in AND IPC success
-- On successful PreparePrint, M2's batch is synced and M2 transitions locally to PREPARED
-- Both machines run together for the prepared quantity, at 200ms per label
-- M1 and M2 are independent after CYCLE_COMPLETED: M1 picks Run Same/New OBD, M2 operator acknowledges completion
-- Logout is available in every non-running state, including CYCLE_COMPLETED
-- OBD and Workstation (51/52) are passed to IPC
+### Cell Simulation
 
-### Action IPC Matrix (M1)
+During RUNNING the engine drives a deterministic device model on each 1ms tick:
 
-| State | Action | IPC |
-|-------|--------|-----|
-| LOGGED_IN | Select OBD | Yes |
-| OBD_SELECTED | Print Sample / Confirm Sample | Yes |
-| SAMPLE_CONFIRMED | Clear Line | Yes |
-| LINE_CLEARED | Prepare Print | Yes |
-| PREPARED | Start Cycle | Yes |
-| CYCLE_COMPLETED | Run Same OBD / Run New OBD | No |
-| any non-RUNNING | Logout | No |
+| Device | Function |
+|--------|----------|
+| **Printer** | Dispense → print → ready → plate-empty cycle; faults on jam |
+| **Robot (SCARA)** | Picks label from printer → waits for a moving box → tracks → pastes |
+| **Conveyor** | Continuous belt; boxes move through apply, scanner, and sorter zones without stopping |
+| **Scanner** | Reads the pasted label code with configurable fail rate; emits per-box `ScanEvent` |
+| **Sorter** | Routes boxes to pass/reject chute based on M2 verification results |
 
-(M2: prepareVerify/startCycle use IPC; acknowledgeCompletion and logout do not.)
+### Auto-Feed Control
 
-## Configuration
+An **AUTO FEED** toggle in the animation pane controls box feeding:
 
-### PLC Config (`config/plc.yaml`)
+- **ON**: feeds one box every 3 seconds during the execute cycle.
+- **OFF**: stops future automatic feeds (existing boxes continue normally).
 
-```yaml
-plcs:
-  - id: PLC1
-    endpoint: "0.0.0.0"
-    port: 4840
-    name: "Label Print & Apply"
-    updateRate: 100
-  - id: PLC2
-    endpoint: "0.0.0.0"
-    port: 4841
-    name: "Label Verification"
-    updateRate: 100
+The `autoFeed` field is exposed in the PLC snapshot for UI state tracking.
 
-hmi:
-  port: 8081
+## IPC Verification Flow
 
-workflow:
-  cycleTimeMs: 30000
 ```
+M1 PreparePrint
+  → IPCPreparePrint (downloads labels, creates manifest)
+  → M2 PrepareVerify → IPCPrepareVerify
+      → IPC parses <BCID>.lbl → creates <BCID>.verify.json
+      → M2 transitions to PREPARED
+
+Each box crosses the scanner → ScanEvent{BoxID, BC2D}
+  → M1 forwards event to M2
+  → M2 calls IPCVerifyLabel
+  → IPC logs "IPCVerifyCalled {...full payload...}"
+  → IPC validates BC2D against .verify.json
+  → Result associated with BoxID → sorter routes
+```
+
+### Label Code Propagation
+
+1. `IPCPrintRequest` returns `labelCode` (e.g. `CODE-1`).
+2. Stored as `pendingLabelCode` on the cell.
+3. On robot pick, transfers to `heldLabelCode`.
+4. On robot paste, stamped onto the box as its code.
+5. Scanner reads the box code → verification payload.
+
+This prevents print responses for later labels from overwriting the code
+currently being applied.
+
+## Application Logging
+
+Both servers write daily-rotating log files under `applogs/`:
+
+```
+applogs/
+├── 2026-08-07.plc.log       # stdout from PLC simulator (engine, HMI, OPC-UA)
+└── 2026-08-07.ipc.log       # stdout + structured dashboard logs from IPC server
+```
+
+- Files roll over automatically when the calendar date changes.
+- Console output is preserved.
+- Optional `-log-dir` flag controls the directory (default: `applogs`).
 
 ## HMI Features
 
-- **Side-by-side panels** — M1 (left), M2 (right)
-- **State-based screens** — Login, OBD selection, print/confirm, line clearance, prepare, running, and cycle completed
-- **Key variables** — Only relevant variables shown per state
-- **Status bars** — Per-panel IPC and validation messages without popup dialogs
-- **Color-coded states** — Each state has a distinct color
-- **Live quantity progress** — Labels completed versus prepared quantity
-- **WebSocket** — Real-time updates at 500ms intervals, initial state on connect
+- **Side-by-side PLC panels** — M1 (left), M2 (right), scaled to fill the column
+- **Live animation canvas** — 800×600 factory rendering with continuous boxes,
+  robot arm, scanner laser, sorter chutes, all synchronized via WebSocket
+- **Auto-feed toggle** — Switch between manual and 3-second automatic box feeding
+- **State-based screens** — Each PLC state renders only relevant controls
+- **Color-coded states** — Distinct colors per state (IDLE, RUNNING, FAULTED, etc.)
+- **Velocity-based interpolation** — Smooth box motion between 50ms snapshots
+- **Fault banners** — In-panel error displays with Reset Error button
+- **E-Stop and Reset System** — Header controls for emergency halts
 
 ## Tests
 
 ```bash
-GOTOOLCHAIN=local go test ./plc-simulator/internal/engine/...
+# All modules
+GOTOOLCHAIN=local go test ./...
+
+# JavaScript syntax
+node --check plc-simulator/web/static/js/app.js
 ```
 
-Engine tests cover M1/M2 workflows, interlocking, quantity-based simultaneous cycling, same/new OBD runs, logout, invalid transitions, OBD validation, and workstation selection.
+Engine and IPC handler tests cover:
+
+- Full M1/M2 prepare-to-complete workflows
+- Interlocking and operator session validation
+- Print flag sequencing, reprint on pick error
+- Scanner blank/reject paths
+- IPC client/handler contract and bridge forwarding
+- Label downloading and verification store persistence
+- Cell device simulation (printer/robot/conveyor/scanner/sorter)
+- Daily log writer date rollover and concurrent writes
+
+## Commands Reference
+
+```bash
+cd /home/abheek/projects/goPLC
+
+# Build all modules
+GOTOOLCHAIN=local go build ./...
+
+# Run tests
+GOTOOLCHAIN=local go test ./...
+node --check plc-simulator/web/static/js/app.js
+
+# Run the PLC + HMI server
+./bin/plcserver -web-root . -port 8081 -m1-port 4840 -m2-port 4841 -log-dir applogs
+```
+
+Frontend cache-busting: every `app.js` change must bump
+`/static/js/app.js?v=N` in `index.html`.
+
+## Configuration
+
+### IPC Config (`config/ipc.yaml`)
+
+```yaml
+remote_server:
+  url: "https://api.example.com/api"
+  username: "user"
+  password: "pass"
+
+label_root: "LabelDL"
+```
 
 ## What's Done
 
-- [x] Shared types: 8 states, 12 events, PLCState, Batch quantity, InterlockData
-- [x] State machines: M1/M2 cycle-completed flow with same/new OBD, acknowledge completion, and logout transitions
-- [x] Engine: PLC1/PLC2 actions including quantity-based cycles, same/new OBD runs, line clear, acknowledge, and logout
-- [x] IPC REST client/server integration with Loftware forwarding
-- [x] IPC sessions, ClearID/BCID propagation, and embedded dashboard
-- [x] IPC client, handler, bridge, and cross-process workflow contract tests
-- [x] Authenticated transactional label downloading during PreparePrint
-- [x] Persistent LBL verification and BC2D verification action
-- [x] Read-only IPC Batch dashboard with batch detail APIs
-- [x] Manager: Multi-PLC lifecycle, interlocking setup, HandleCycleStart
-- [x] HMI server: WebSocket with connWriter mutex, initial state on connect, state-based actions
-- [x] Web frontend: Side-by-side layout, state-driven rendering, conditional re-render (no input wiping), progress bars
-- [x] Unified binary: Single entry point with CLI flags
-- [x] Configuration: YAML config for both PLCs
-- [x] Tests: engine, IPC client, handler, bridge, and end-to-end workflow tests
+- [x] Shared types: 8 states, 12 events, PLCState, Batch, I/O map
+- [x] State machines: M1/M2 with FAULTED state, EmergencyStop/ResetSystem events
+- [x] Cell device simulation: printer, SCARA robot (5 states), continuous conveyor, scanner, sorter
+- [x] Execute controller: async IPC dispatcher, per-label print/apply/verify chains, fault handling
+- [x] Continuous conveyor: boxes never stop, robot tracks and pastes while moving
+- [x] M2-first completion interlock: M1 waits for M2 acknowledgement
+- [x] IPC REST client/server with JnJ forwarding (login, OBD, print, clear, verify)
+- [x] Label downloading during PreparePrint with atomic finalization
+- [x] Verification: PrepareVerify owns .lbl parsing, Store.Verify validates BC2D codes
+- [x] IPCVerifyCalled logging: every scanner event logged with full JSON payload
+- [x] Label code propagation: IPC print response → pendingLabelCode → heldLabelCode → box code
+- [x] Manual/auto-feed toggle: 3-second timer in animation pane
+- [x] Live animation canvas: velocity-interpolated boxes, robot tracking, scanner, sorter
+- [x] Daily-rotating log files: applogs/YYYY-MM-DD.{ipc,plc}.log
+- [x] Auto-feed, scan failure, E-Stop, Reset System, Reset Error, fault recovery
+- [x] Manager: Multi-PLC lifecycle, interlocking, HandleCycleStart (mirror mode)
+- [x] Frontend: state-driven panels, factory animation, velocity interpolation, cache-busting
+- [x] IPC dashboard: Logs, Sessions, read-only Batches tabs
 
 ## Next Stage
 
-### Label Lifecycle and Batch Tracking
-- [ ] Port print tracking
-- [ ] Port print tracking and ZPL preview generation
-- [ ] Add batch detail and Confirm & Close APIs
-- [ ] Add Confirm & Close behavior to the IPC dashboard
+### Label Lifecycle & Batch Tracking
+- [ ] Complete print tracking with Confirm & Close behavior
+- [ ] Add batch detail API integration to IPC dashboard
+- [ ] Port PNG/ZPL preview rendering
 
 ### Production Hardening
-- [ ] Add IPC status monitoring to the HMI
-- [ ] Add metrics and readiness endpoints
-- [ ] Add graceful shutdown and deployment configuration
+- [ ] Add IPC status monitoring to HMI
+- [ ] Add metrics, readiness, and health endpoints
 - [ ] Complete real-Loftware smoke-test procedures
+- [ ] Graceful shutdown and deployment configuration
+
+### OPC UA Porting
+- [ ] Expose PLC workflow, cell devices, counters, and batch state through OPC UA
+- [ ] OPC UA contract and interoperability tests
+
+### 3D Visualization
+- [ ] 3D representation of the print/apply and verification line
+- [ ] Synchronized with PLC snapshots, conveyor positions, robot tracking, sorter routing

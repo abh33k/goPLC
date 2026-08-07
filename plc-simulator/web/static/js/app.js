@@ -449,9 +449,21 @@ function renderM2Screen(state, d) {
             msg.className = 'panel-message';
             break;
         case 'CYCLE_COMPLETED':
+            const scanned = d.labelsScanned > 0 ? d.labelsScanned : 0;
+            const passed = d.labelsPassed > 0 ? d.labelsPassed : 0;
+            const rejected = d.labelsRejected > 0 ? d.labelsRejected : 0;
             main.innerHTML = `
                 <h3 style="color: ${color}">CYCLE COMPLETED</h3>
-                <button class="btn btn-success" onclick="m2Acknowledge()">Acknowledge Completion</button>`;
+                <div class="cell-strip">
+                    <div class="cell-list">
+                        <div class="cell-row"><span class="cell-label">SCANNED</span><span class="cell-value">${scanned}</span></div>
+                        <div class="cell-row"><span class="cell-label">PASSED</span><span class="cell-value ok">${passed}</span></div>
+                        <div class="cell-row"><span class="cell-label">REJECTED</span><span class="cell-value">${rejected}</span></div>
+                    </div>
+                </div>
+                <div style="margin-top:12px">
+                    <button class="btn btn-success" onclick="m2Acknowledge()">Acknowledge Completion</button>
+                </div>`;
             msg.innerHTML = 'Verification cycle completed.';
             msg.className = 'panel-message success';
             break;
