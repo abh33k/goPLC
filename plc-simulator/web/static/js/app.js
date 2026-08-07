@@ -5,6 +5,7 @@ let plcData = { PLC1: null, PLC2: null };
 let prevState = { PLC1: '', PLC2: '' };
 let selectedStation = '51';
 let pendingPrintCallback = false;
+let autoFeedEnabled = false;
 let statusTimers = { m1: null, m2: null };
 let preset = { M1: {}, M2: {} };
 
@@ -165,6 +166,7 @@ function showStatus(plc, message, type) {
 
 function handlePLCUpdate(data) {
     if (data.PLC1) {
+        if (data.PLC1.data) updateAutoFeedToggle(!!data.PLC1.data.autoFeed);
         const cellData = data.PLC1.data && data.PLC1.data.cell;
         if (cellData && window.setAnimCell) window.setAnimCell(cellData);
         const changed = data.PLC1.state !== prevState.PLC1;
@@ -326,9 +328,6 @@ function renderM1Screen(state, d) {
                         <div class="cell-row"><span class="cell-label">PRINTED</span><span class="cell-value">${seqPrinted}</span></div>
                         <div class="cell-row"><span class="cell-label">APPLIED</span><span class="cell-value ok">${appliedCount}</span></div>
                     </div>
-                </div>
-                <div class="btn-row">
-                    <button class="btn btn-primary" onclick="m1FeedBox()">Feed Box</button>
                 </div>
                 ${faultBanner}`;
             msg.innerHTML = '';
@@ -565,6 +564,21 @@ function m1FeedBox() {
     sendAction('PLC1', 'feedBox');
 }
 
+function updateAutoFeedToggle(enabled) {
+    autoFeedEnabled = enabled;
+    const button = document.getElementById('auto-feed-toggle');
+    if (!button) return;
+    button.textContent = `AUTO FEED: ${enabled ? 'ON' : 'OFF'}`;
+    button.classList.toggle('btn-success', enabled);
+    button.classList.toggle('btn-primary', !enabled);
+    button.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+}
+
+function toggleAutoFeed() {
+    updateAutoFeedToggle(!autoFeedEnabled);
+    sendAction('PLC1', 'setAutoFeed', { enabled: autoFeedEnabled });
+}
+
 function m1ResetError() {
     sendAction('PLC1', 'resetError');
 }
@@ -623,15 +637,6 @@ function startBothCycles() {
     const BELT_SPEED = 120;
     const BOX_COLORS = ['#e74c3c', '#3498db', '#2ecc71', '#f39c12', '#9b59b6', '#1abc9c', '#e67e22'];
 
-    const boxXTarget = {
-        spawning: SPAWN_X,
-        conveying: ROBOT_X,
-        in_position: ROBOT_X,
-        to_scanner: SCANNER_X,
-        sorting: SORT_X,
-        done: SORT_X
-    };
-
     let cell = null;
     let boxes = [];
     let scara = { phase: 'idle', reach: 0.6, angle: 0.3, zDown: false, holdingLabel: false, trackX: ROBOT_X };
@@ -641,18 +646,28 @@ function startBothCycles() {
 
     function lerp(a, b, t) { return a + (b - a) * Math.min(1, Math.max(0, t)); }
 
-    function reconcileBoxes(snapBoxes) {
+    function reconcileBoxes(snapBoxes, now) {
         const byId = new Map(boxes.map(b => [b.id, b]));
         const kept = [];
         for (const sb of snapBoxes) {
             const existing = byId.get(sb.id);
             if (existing) {
+                const position = Number(sb.position) || 0;
+                const sampleSeconds = existing.lastSample ? (now - existing.lastSample) / 1000 : 0;
+                if (sampleSeconds > 0.005 && sampleSeconds < 1) {
+                    const observedVelocity = (position - existing.serverPosition) / sampleSeconds;
+                    existing.velocity = lerp(existing.velocity, observedVelocity, 0.6);
+                }
                 existing.phase = sb.phase;
                 existing.hasLabel = sb.hasLabel;
                 existing.code = sb.code;
                 existing.routed = sb.routed;
+                existing.position = position;
+                existing.serverPosition = position;
+                existing.lastSample = now;
                 kept.push(existing);
             } else {
+                const position = Number(sb.position) || 0;
                 kept.push({
                     id: sb.id,
                     x: SPAWN_X,
@@ -661,6 +676,11 @@ function startBothCycles() {
                     hasLabel: sb.hasLabel,
                     code: sb.code,
                     routed: sb.routed,
+                    position,
+                    renderPosition: position,
+                    serverPosition: position,
+                    velocity: 0,
+                    lastSample: now,
                     color: BOX_COLORS[Math.abs(sb.id) % BOX_COLORS.length]
                 });
             }
@@ -670,11 +690,11 @@ function startBothCycles() {
 
     function advanceBoxes(dt) {
         for (const b of boxes) {
-            const target = boxXTarget[b.phase];
-            if (target !== undefined) {
-                if (b.x < target) b.x = Math.min(target, b.x + BELT_SPEED * dt);
-                else if (b.x > target) b.x = Math.max(target, b.x - BELT_SPEED * dt);
-            }
+            // Extrapolate between server snapshots, then gently correct drift.
+            b.renderPosition += b.velocity * dt;
+            b.renderPosition = lerp(b.renderPosition, b.position, dt * 6);
+            b.renderPosition = Math.max(0, Math.min(1, b.renderPosition));
+            b.x = BELT_LEFT + (BELT_RIGHT - BELT_LEFT) * b.renderPosition;
             if (b.phase === 'sorting') {
                 const ty = b.routed === 'reject' ? CHUTE_REJECT_Y : b.routed === 'pass' ? CHUTE_PASS_Y : BELT_Y;
                 b.y = lerp(b.y, ty, dt * 3);
@@ -1142,7 +1162,7 @@ function startBothCycles() {
         const dt = Math.min((now - lastTick) / 1000, 0.05);
         lastTick = now;
         if (cell) {
-            reconcileBoxes(cell.boxes || []);
+            reconcileBoxes(cell.boxes || [], now);
             advanceBoxes(dt);
         }
         updateScara(dt);

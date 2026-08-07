@@ -88,9 +88,9 @@ func (c *Cell) Input(index int) bool {
 
 // Advance steps all devices by dt. Signals that are edge-triggered (pick
 // complete, paste complete, reject confirmed, ...) are held high for PulseMs.
-func (c *Cell) Advance(dt time.Duration) {
+func (c *Cell) Advance(dt time.Duration) []ScanEvent {
 	if dt <= 0 {
-		return
+		return nil
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -102,16 +102,12 @@ func (c *Cell) Advance(dt time.Duration) {
 
 	c.expirePulses(dtMs)
 
-	done := c.conv.advance(dtMs, c.io.Outputs[types.OutConveyorRelease])
+	done := c.conv.advance(dtMs)
 
 	labelReady := c.printer.state == PrinterReady
-	var inPos *Box
-	if ip := c.conv.inPositionBox(); ip != nil {
-		inPos = ip
-	}
 	boxID := 0
-	if inPos != nil {
-		boxID = inPos.ID
+	if applyBox := c.conv.applyBox(); applyBox != nil {
+		boxID = applyBox.ID
 	}
 	ev := c.robot.advance(dtMs,
 		c.io.Outputs[types.OutRobotPickRequest],
@@ -120,7 +116,7 @@ func (c *Cell) Advance(dt time.Duration) {
 
 	c.printer.advance(dtMs, c.io.Outputs[types.OutPrinterDispense], ev.pickTaken)
 	c.applyPaste(ev.pasteComplete, ev.appliedBoxID)
-	c.advanceScanner()
+	scan := c.advanceScanner()
 	c.advanceSorter()
 
 	for _, d := range done {
@@ -146,6 +142,32 @@ func (c *Cell) Advance(dt time.Duration) {
 	}
 
 	c.applyLevelInputs()
+	if scan == nil {
+		return nil
+	}
+	return []ScanEvent{*scan}
+}
+
+// ApplyBoxID returns the next unlabeled box in the robot's moving apply zone.
+func (c *Cell) ApplyBoxID() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if b := c.conv.applyBox(); b != nil {
+		return b.ID
+	}
+	return 0
+}
+
+// SetVerification attaches an asynchronous M2 verification result to a box.
+func (c *Cell) SetVerification(boxID int, passed bool) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if b := c.conv.boxByID(boxID); b != nil {
+		b.Verified = true
+		b.VerifyOK = passed
+		return true
+	}
+	return false
 }
 
 // RobotIdle reports whether the SCARA arm is back at its home position.
@@ -255,7 +277,7 @@ func (c *Cell) Snapshot() map[string]interface{} {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	inPos := c.conv.inPositionBox()
+	inPos := c.conv.applyBox()
 	atScan := c.conv.atScannerBox()
 
 	boxes := make([]map[string]interface{}, 0, len(c.conv.boxes))
@@ -268,6 +290,9 @@ func (c *Cell) Snapshot() map[string]interface{} {
 			"routed":   b.Routed,
 			"scanned":  b.Scanned,
 			"decodeOK": b.DecodeOK,
+			"verified": b.Verified,
+			"verifyOK": b.VerifyOK,
+			"position": c.conv.position(b),
 		})
 	}
 
@@ -315,14 +340,15 @@ func (c *Cell) applyPaste(pasteComplete bool, boxID int) {
 }
 
 // advanceScanner decodes the box currently at the scanner station.
-func (c *Cell) advanceScanner() {
+func (c *Cell) advanceScanner() *ScanEvent {
 	b := c.conv.atScannerBox()
 	if b == nil || b.Scanned {
-		return
+		return nil
 	}
 	b.Scanned = true
 	b.DecodeOK = c.scanner.decode(b.Code, c.rng)
 	c.labelsScanned++
+	return &ScanEvent{BoxID: b.ID, BC2D: b.Code, ReadOK: b.DecodeOK}
 }
 
 // advanceSorter routes the box at the scanner on a rising gate edge.
@@ -371,7 +397,7 @@ func (c *Cell) applyLevelInputs() {
 
 	c.io.Inputs[types.InRobotHoldingLabel] = c.robot.holdingLabel
 
-	c.io.Inputs[types.InBoxInPosition] = c.conv.inPositionBox() != nil
+	c.io.Inputs[types.InBoxInPosition] = c.conv.applyBox() != nil
 	atScan := c.conv.atScannerBox()
 	c.io.Inputs[types.InBoxAtScanner] = atScan != nil
 	c.io.Inputs[types.InScannerReadOK] = atScan != nil && atScan.DecodeOK

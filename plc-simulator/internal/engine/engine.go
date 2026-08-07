@@ -18,21 +18,23 @@ const (
 )
 
 type Engine struct {
-	mu          sync.RWMutex
-	engineType  EngineType
-	sm          *workflow.StateMachine
-	state       types.PLCState
-	io          types.DigitalIO
-	analog      types.AnalogIO
-	stopChan    chan struct{}
-	cycleTicker *time.Ticker
-	updateRate  time.Duration
-	listeners   []func(state string, data map[string]interface{})
-	cycleActive bool
-	cycleEnd    time.Time
-	mirrorCycle bool
-	m2Engine    *Engine
-	faultType   string
+	mu                   sync.RWMutex
+	engineType           EngineType
+	sm                   *workflow.StateMachine
+	state                types.PLCState
+	io                   types.DigitalIO
+	analog               types.AnalogIO
+	stopChan             chan struct{}
+	cycleTicker          *time.Ticker
+	updateRate           time.Duration
+	listeners            []func(state string, data map[string]interface{})
+	cycleActive          bool
+	cycleEnd             time.Time
+	mirrorCycle          bool
+	m2Engine             *Engine
+	faultType            string
+	verificationCallback func(boxID int, passed bool)
+	acknowledgeCallback  func()
 
 	cell    *cell.Cell
 	cellCfg cell.Config
@@ -76,11 +78,12 @@ type executeController struct {
 	reprint     bool
 	needReprint bool
 
-	feedIntervalMs int
-	feedTimer      int
-	feedTarget     int
-	boxesFed       int32
-	autoFeed       bool
+	feedIntervalMs          int
+	feedTimer               int
+	feedTarget              int
+	boxesFed                int32
+	autoFeed                bool
+	awaitingAcknowledgement bool
 
 	lastApplied  int32
 	lastRejected int32
@@ -105,12 +108,14 @@ type ipcTask struct {
 	operator string
 	flag     int
 	code     string
+	boxID    int
 }
 
 // ipcReply carries the dispatcher result back to the scan tick.
 type ipcReply struct {
-	kind int
-	res  IPCResult
+	kind  int
+	res   IPCResult
+	boxID int
 }
 
 const (
@@ -153,14 +158,53 @@ func NewEngineWithConfig(plcID string, engineType EngineType, updateRateMs int, 
 
 func (e *Engine) SetM2Engine(m2 *Engine) {
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	e.m2Engine = m2
+	e.mu.Unlock()
+	if m2 != nil {
+		m2.SetVerificationCallback(e.ApplyVerificationResult)
+		m2.SetAcknowledgeCallback(e.CompletePendingCycle)
+	}
 }
 
 func (e *Engine) GetM2Engine() *Engine {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	return e.m2Engine
+}
+
+// ApplyVerificationResult records an M2 result against the moving box in M1.
+func (e *Engine) ApplyVerificationResult(boxID int, passed bool) {
+	if e.cell != nil {
+		e.cell.SetVerification(boxID, passed)
+	}
+}
+
+// SetAcknowledgeCallback connects M2 acknowledgement to M1 completion.
+func (e *Engine) SetAcknowledgeCallback(fn func()) {
+	e.mu.Lock()
+	e.acknowledgeCallback = fn
+	e.mu.Unlock()
+}
+
+// CompletePendingCycle completes M1 after the M2 operator acknowledges the
+// verification cycle.
+func (e *Engine) CompletePendingCycle() {
+	e.mu.Lock()
+	ex := e.execute
+	if ex == nil || !ex.awaitingAcknowledgement {
+		e.mu.Unlock()
+		return
+	}
+	ex.awaitingAcknowledgement = false
+	ex.complete = true
+	e.state.Prepared = false
+	e.state.Running = false
+	e.state.LastUpdate = time.Now()
+	e.mu.Unlock()
+
+	if err := e.sm.Transition(types.EventCycleComplete); err == nil {
+		e.notifyUpdate()
+	}
 }
 
 func (e *Engine) Start() {
@@ -199,7 +243,7 @@ func (e *Engine) ipcDispatcher() {
 				res = ipc.VerifyLabel(t.operator, t.code)
 			}
 			select {
-			case e.ipcReplies <- ipcReply{kind: t.kind, res: res}:
+			case e.ipcReplies <- ipcReply{kind: t.kind, res: res, boxID: t.boxID}:
 			case <-e.stopChan:
 				return
 			}
@@ -217,10 +261,32 @@ func (e *Engine) postPrint(op string, flag int) {
 }
 
 func (e *Engine) postVerify(op, code string) {
+	e.postVerifyForBox(op, 0, code)
+}
+
+func (e *Engine) postVerifyForBox(op string, boxID int, code string) {
 	select {
-	case e.ipcTasks <- ipcTask{kind: ipcTaskVerify, operator: op, code: code}:
+	case e.ipcTasks <- ipcTask{kind: ipcTaskVerify, operator: op, code: code, boxID: boxID}:
 	default:
 	}
+}
+
+// SetVerificationCallback connects M2's asynchronous verification results to
+// the M1 cell that owns the physical conveyor model.
+func (e *Engine) SetVerificationCallback(fn func(boxID int, passed bool)) {
+	e.mu.Lock()
+	e.verificationCallback = fn
+	e.mu.Unlock()
+}
+
+// VerifyScannedBox makes M2 responsible for every box that crosses its
+// scanner while keeping the IPC request asynchronous.
+func (e *Engine) VerifyScannedBox(operator string, scan cell.ScanEvent) {
+	code := scan.BC2D
+	if !scan.ReadOK {
+		code = ""
+	}
+	e.postVerifyForBox(operator, scan.BoxID, code)
 }
 
 func (e *Engine) scanCycle() {
@@ -249,10 +315,18 @@ func (e *Engine) pollIPCReplies() {
 
 func (e *Engine) handleIPCReply(r ipcReply) {
 	e.mu.Lock()
-	defer e.mu.Unlock()
+	if r.kind == ipcTaskVerify && r.boxID != 0 {
+		callback := e.verificationCallback
+		e.mu.Unlock()
+		if callback != nil {
+			callback(r.boxID, r.res.Success)
+		}
+		return
+	}
 
 	ex := e.execute
 	if ex == nil || !ex.active {
+		e.mu.Unlock()
 		return
 	}
 
@@ -264,6 +338,7 @@ func (e *Engine) handleIPCReply(r ipcReply) {
 			ex.faultType = "print"
 			e.faultType = "print"
 			ex.notify = true
+			e.mu.Unlock()
 			return
 		}
 		if seq := intFromData(r.res.Data, "seq"); seq > 0 {
@@ -292,6 +367,7 @@ func (e *Engine) handleIPCReply(r ipcReply) {
 		ex.notify = true
 		e.state.LastUpdate = time.Now()
 	}
+	e.mu.Unlock()
 }
 
 func intFromData(data map[string]interface{}, key string) int {
@@ -369,34 +445,16 @@ func (e *Engine) executeTick() {
 	op := e.state.Operator.Username
 	e.state.ElapsedTimeMs++
 
-	// Apply pending pulses and gate/arm outputs decided from the previous tick.
+	// Apply pending printer and robot outputs decided from the previous tick.
 	if ex.dispenseOn {
 		c.SetOutput(types.OutPrinterDispense, true)
 		ex.dispenseOn = false
 	} else {
 		c.SetOutput(types.OutPrinterDispense, false)
 	}
-	if ex.releaseOn {
-		c.SetOutput(types.OutConveyorRelease, true)
-		ex.releaseOn = false
-	} else {
-		c.SetOutput(types.OutConveyorRelease, false)
-	}
-	if ex.gateOn {
-		if c.Input(types.InBoxAtScanner) {
-			if ex.gatePass {
-				c.SetOutput(types.OutSorterPass, true)
-				c.SetOutput(types.OutSorterReject, false)
-			} else {
-				c.SetOutput(types.OutSorterReject, true)
-				c.SetOutput(types.OutSorterPass, false)
-			}
-		} else {
-			c.SetOutput(types.OutSorterPass, false)
-			c.SetOutput(types.OutSorterReject, false)
-			ex.gateOn = false
-		}
-	}
+	c.SetOutput(types.OutConveyorRelease, false)
+	c.SetOutput(types.OutSorterPass, false)
+	c.SetOutput(types.OutSorterReject, false)
 
 	if !ex.fault && !ex.reprint {
 		labelReady := c.Input(types.InPrinterLabelReady)
@@ -446,7 +504,7 @@ func (e *Engine) executeTick() {
 		}
 	}
 
-	c.Advance(time.Millisecond)
+	scanEvents := c.Advance(time.Millisecond)
 
 	// Edge detection and fault latches.
 	plateEmpty := c.Input(types.InPrinterPlateEmpty)
@@ -469,31 +527,6 @@ func (e *Engine) executeTick() {
 		ex.faultType = "print"
 		e.faultType = "print"
 		notify = true
-	}
-
-	atScanner := c.Input(types.InBoxAtScanner)
-	if atScanner && !ex.prevAtScanner {
-		ex.needsVerify = true
-	}
-	ex.prevAtScanner = atScanner
-
-	// Release a box from the robot position after a paste completes or fails.
-	if c.Input(types.InRobotPasteComplete) || c.Input(types.InRobotPasteFailed) {
-		if !ex.prevPasteDone {
-			ex.releaseOn = true
-		}
-	}
-	ex.prevPasteDone = c.Input(types.InRobotPasteComplete) || c.Input(types.InRobotPasteFailed)
-
-	// Verify the box at the scanner.
-	if ex.needsVerify && !ex.pendingScan && !ex.fault {
-		ex.needsVerify = false
-		code := c.ScannerCode()
-		if !c.Input(types.InScannerReadOK) {
-			code = ""
-		}
-		ex.pendingScan = true
-		e.postVerify(op, code)
 	}
 
 	// Printing chain.
@@ -532,15 +565,14 @@ func (e *Engine) executeTick() {
 	e.stats.labelsRejected = int32(rejected)
 
 	// Cycle complete: print chain done, apply chain drained, belt empty.
-	if !ex.fault && !ex.complete && ex.printDone && !ex.pendingPrint && !ex.pendingScan &&
-		!ex.reprint && !c.Input(types.InBoxInPosition) && !c.Input(types.InBoxAtScanner) &&
-		!c.HoldingLabel() && c.BoxCount() == 0 {
-		ex.complete = true
+	pendingAcknowledgement := false
+	if !ex.fault && !ex.complete && !ex.awaitingAcknowledgement && ex.boxesFed >= ex.labelsTotal && ex.printDone && !ex.pendingPrint &&
+		!ex.reprint && !c.HoldingLabel() && c.BoxCount() == 0 {
+		ex.awaitingAcknowledgement = true
 		ex.active = false
-		e.state.Running = false
-		e.state.Prepared = false
 		e.state.QuantityCompleted = int32(passed)
 		e.state.ElapsedTimeMs = e.state.CycleTimeMs
+		pendingAcknowledgement = true
 		notify = true
 	}
 
@@ -552,19 +584,26 @@ func (e *Engine) executeTick() {
 	rejectedCopy := int32(rejected)
 	e.mu.Unlock()
 
+	if m2 := e.GetM2Engine(); m2 != nil {
+		for _, scan := range scanEvents {
+			m2.VerifyScannedBox(op, scan)
+		}
+	}
 	if notify {
 		e.notifyUpdate()
 		if m2 := e.GetM2Engine(); m2 != nil {
 			m2.SyncExecuteStats(appliedCopy, scannedCopy, passedCopy, rejectedCopy)
 		}
 	}
-	if complete {
-		if err := e.sm.Transition(types.EventCycleComplete); err == nil {
-			e.notifyUpdate()
-			if m2 := e.GetM2Engine(); m2 != nil {
-				m2.MirrorComplete()
-			}
+	if pendingAcknowledgement {
+		if m2 := e.GetM2Engine(); m2 != nil {
+			m2.MirrorComplete()
+		} else {
+			e.CompletePendingCycle()
 		}
+	}
+	if complete {
+		e.notifyUpdate()
 	}
 }
 
@@ -607,6 +646,7 @@ func (e *Engine) GetSnapshot() map[string]interface{} {
 		"labelsScanned":     e.stats.labelsScanned,
 		"labelsPassed":      e.stats.labelsPassed,
 		"labelsRejected":    e.stats.labelsRejected,
+		"autoFeed":          e.executeAutoFeed,
 		"digitalInputs":     e.io.Inputs,
 		"digitalOutputs":    e.io.Outputs,
 		"analogInputs":      e.analog.Inputs,
@@ -988,12 +1028,18 @@ func (e *Engine) FeedBox() error {
 	return nil
 }
 
-// SetExecuteAutoFeed toggles engine-driven box feeding for the next execute
-// cycle. Off by default so the operator feeds boxes manually; tests enable it
-// to run cycles unattended.
+// SetExecuteAutoFeed toggles engine-driven box feeding immediately when a
+// cycle is active and also controls the next cycle. Off by default so the
+// operator can start the line without automatic feeding.
 func (e *Engine) SetExecuteAutoFeed(enabled bool) {
 	e.mu.Lock()
 	e.executeAutoFeed = enabled
+	if e.execute != nil {
+		e.execute.autoFeed = enabled
+		if enabled && e.execute.feedTimer <= 0 {
+			e.execute.feedTimer = e.execute.feedIntervalMs
+		}
+	}
 	e.mu.Unlock()
 }
 
@@ -1119,13 +1165,17 @@ func (e *Engine) startExecute(cycleTimeMs int32) error {
 	for i := range e.io.Outputs {
 		e.io.Outputs[i] = false
 	}
+	feedInterval := 3000
+	if e.cellCfg.BoxSpawnMs < 1000 {
+		feedInterval = e.cellCfg.BoxSpawnMs
+	}
 	ex := e.execute
 	*ex = executeController{
 		active:         true,
 		firstPrint:     true,
 		labelsTotal:    quantity,
-		feedIntervalMs: e.cellCfg.BoxSpawnMs,
-		feedTimer:      e.cellCfg.BoxSpawnMs,
+		feedIntervalMs: feedInterval,
+		feedTimer:      feedInterval,
 		feedTarget:     2,
 		autoFeed:       e.executeAutoFeed,
 		notify:         true,
@@ -1204,6 +1254,9 @@ func (e *Engine) AcknowledgeCompletion() error {
 		return err
 	}
 
+	e.mu.RLock()
+	callback := e.acknowledgeCallback
+	e.mu.RUnlock()
 	e.mu.Lock()
 	e.state.Prepared = false
 	e.state.Running = false
@@ -1213,6 +1266,9 @@ func (e *Engine) AcknowledgeCompletion() error {
 	e.state.LastUpdate = time.Now()
 	e.mu.Unlock()
 	e.notifyUpdate()
+	if callback != nil {
+		callback()
+	}
 	return nil
 }
 

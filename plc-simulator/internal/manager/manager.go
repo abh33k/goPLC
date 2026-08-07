@@ -54,6 +54,7 @@ func (m *Manager) AddPLC(id string, engineType engine.EngineType, port int) *eng
 func (m *Manager) SetupInterlocking() {
 	if m.m1 != nil && m.m2 != nil {
 		m.m1.SetM2Engine(m.m2)
+		m.m2.SetVerificationCallback(m.m1.ApplyVerificationResult)
 	}
 }
 

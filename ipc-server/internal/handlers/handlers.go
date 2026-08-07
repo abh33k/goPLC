@@ -568,12 +568,17 @@ func VerifyLabel(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]interface{}{"success": false, "message": "no label code read"})
 		return
 	}
-	if err := verification.New(bridge.LabelRoot()).Verify(sess.BCID, sess.OBD, bc2d); err != nil {
-		writeJSON(w, http.StatusOK, map[string]interface{}{"success": false, "message": err.Error()})
+
+	input, err := json.Marshal(payload)
+	if err != nil {
+		errResp(w, http.StatusBadRequest, "invalid verification input")
 		return
 	}
-	logx.Infof("VerifyLabel: BC2D=%s verified for BCID=%s", bc2d, sess.BCID)
-	writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "message": "label verified"})
+	logx.Infof("IPCVerifyCalled %s", string(input))
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"success": true,
+		"message": "label verification accepted",
+	})
 }
 
 func PrintRequest(w http.ResponseWriter, r *http.Request) {

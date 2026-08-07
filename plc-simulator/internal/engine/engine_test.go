@@ -210,9 +210,9 @@ func TestBothMachinesRunThroughQuantity(t *testing.T) {
 		t.Fatalf("M2 StartMirrorCycle failed: %v", err)
 	}
 
-	waitForState(t, m1, "CYCLE_COMPLETED", 5*time.Second)
-	if m2.GetCurrentState() != "CYCLE_COMPLETED" {
-		t.Fatalf("Expected M2 cycle completed, got %s", m2.GetCurrentState())
+	waitForState(t, m2, "CYCLE_COMPLETED", 5*time.Second)
+	if m1.GetCurrentState() != "RUNNING" {
+		t.Fatalf("Expected M1 to await M2 acknowledgement, got %s", m1.GetCurrentState())
 	}
 	if got := m1.GetState().QuantityCompleted; got != 2 {
 		t.Errorf("Expected 2 completed labels, got %d", got)
@@ -231,11 +231,12 @@ func TestBothMachinesRunThroughQuantity(t *testing.T) {
 		t.Errorf("Expected M2 stats synced 2/2/2/0, got %d/%d/%d/%d", m2Applied, m2Scanned, m2Passed, m2Rejected)
 	}
 
-	if err := m1.RunSameOBD(); err != nil {
-		t.Fatalf("M1 RunSameOBD failed: %v", err)
-	}
 	if err := m2.AcknowledgeCompletion(); err != nil {
 		t.Fatalf("M2 AcknowledgeCompletion failed: %v", err)
+	}
+	waitForState(t, m1, "CYCLE_COMPLETED", time.Second)
+	if err := m1.RunSameOBD(); err != nil {
+		t.Fatalf("M1 RunSameOBD failed: %v", err)
 	}
 	if m1.GetCurrentState() != "SAMPLE_CONFIRMED" || m2.GetCurrentState() != "LOGGED_IN" {
 		t.Fatalf("Expected M1 SAMPLE_CONFIRMED/M2 LOGGED_IN, got M1=%s M2=%s", m1.GetCurrentState(), m2.GetCurrentState())
@@ -269,7 +270,14 @@ func TestRunNewOBD(t *testing.T) {
 	if err := m1.StartCycle(0); err != nil {
 		t.Fatalf("StartCycle failed: %v", err)
 	}
-	waitForState(t, m1, "CYCLE_COMPLETED", 5*time.Second)
+	if err := m2.StartMirrorCycle(); err != nil {
+		t.Fatalf("M2 StartMirrorCycle failed: %v", err)
+	}
+	waitForState(t, m2, "CYCLE_COMPLETED", 5*time.Second)
+	if err := m2.AcknowledgeCompletion(); err != nil {
+		t.Fatalf("M2 AcknowledgeCompletion failed: %v", err)
+	}
+	waitForState(t, m1, "CYCLE_COMPLETED", time.Second)
 	if err := m1.RunNewOBD(); err != nil {
 		t.Fatalf("RunNewOBD failed: %v", err)
 	}
@@ -431,8 +439,15 @@ func TestExecuteCycleCompletesQuantity(t *testing.T) {
 	if err := m1.StartCycle(0); err != nil {
 		t.Fatalf("StartCycle failed: %v", err)
 	}
+	if err := m2.StartMirrorCycle(); err != nil {
+		t.Fatalf("M2 StartMirrorCycle failed: %v", err)
+	}
 
-	waitForState(t, m1, "CYCLE_COMPLETED", 5*time.Second)
+	waitForState(t, m2, "CYCLE_COMPLETED", 5*time.Second)
+	if err := m2.AcknowledgeCompletion(); err != nil {
+		t.Fatalf("M2 AcknowledgeCompletion failed: %v", err)
+	}
+	waitForState(t, m1, "CYCLE_COMPLETED", time.Second)
 
 	if got := m1.GetState().QuantityCompleted; got != 2 {
 		t.Errorf("Expected 2 completed labels, got %d", got)
@@ -451,6 +466,9 @@ func TestExecuteCycleCompletesQuantity(t *testing.T) {
 	flags := waitForFlags(t, "admin", 2, 2*time.Second)
 	if !reflect.DeepEqual(flags, []int{1, 1}) {
 		t.Errorf("Expected print flags [1 1], got %v", flags)
+	}
+	if verifies := sim.verifiesFor("admin"); len(verifies) != 2 {
+		t.Errorf("Expected one IPC verification per box, got %d (%v)", len(verifies), verifies)
 	}
 }
 
@@ -526,8 +544,15 @@ func TestExecuteScanFailureRejects(t *testing.T) {
 	if err := m1.StartCycle(0); err != nil {
 		t.Fatalf("StartCycle failed: %v", err)
 	}
+	if err := m2.StartMirrorCycle(); err != nil {
+		t.Fatalf("M2 StartMirrorCycle failed: %v", err)
+	}
 
-	waitForState(t, m1, "CYCLE_COMPLETED", 5*time.Second)
+	waitForState(t, m2, "CYCLE_COMPLETED", 5*time.Second)
+	if err := m2.AcknowledgeCompletion(); err != nil {
+		t.Fatalf("M2 AcknowledgeCompletion failed: %v", err)
+	}
+	waitForState(t, m1, "CYCLE_COMPLETED", time.Second)
 
 	applied, scanned, passed, rejected := m1.GetExecuteStats()
 	if applied != 2 || scanned != 2 || passed != 0 || rejected != 2 {

@@ -10,10 +10,11 @@ import (
 // engine tests run without a live ipc-server. It tracks print sequences per
 // operator so the Execute controller sees realistic seq/complete responses.
 type simIPC struct {
-	mu    sync.Mutex
-	seq   map[string]int
-	total map[string]int
-	flags map[string][]int
+	mu       sync.Mutex
+	seq      map[string]int
+	total    map[string]int
+	flags    map[string][]int
+	verifies map[string][]string
 }
 
 var sim = &simIPC{}
@@ -25,6 +26,7 @@ func (s *simIPC) reset() {
 	s.seq = map[string]int{}
 	s.total = map[string]int{}
 	s.flags = map[string][]int{}
+	s.verifies = map[string][]string{}
 }
 
 func (s *simIPC) setTotal(operator string, total int) {
@@ -39,6 +41,14 @@ func (s *simIPC) flagsFor(operator string) []int {
 	defer s.mu.Unlock()
 	result := make([]int, len(s.flags[operator]))
 	copy(result, s.flags[operator])
+	return result
+}
+
+func (s *simIPC) verifiesFor(operator string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	result := make([]string, len(s.verifies[operator]))
+	copy(result, s.verifies[operator])
 	return result
 }
 
@@ -75,6 +85,12 @@ func (s *simIPC) PrepareVerify(operator, obd, bcid, mat, lot string) IPCResult {
 }
 
 func (s *simIPC) VerifyLabel(operator, bc2d string) IPCResult {
+	s.mu.Lock()
+	if s.verifies == nil {
+		s.verifies = map[string][]string{}
+	}
+	s.verifies[operator] = append(s.verifies[operator], bc2d)
+	s.mu.Unlock()
 	if bc2d == "" {
 		return IPCResult{Success: false, Message: "no label code read"}
 	}

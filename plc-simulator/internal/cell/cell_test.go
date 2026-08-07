@@ -134,9 +134,9 @@ func TestFullApplyFlow(t *testing.T) {
 
 	// Feed a box and convey it to the robot position.
 	c.FeedBox()
-	step(c, 110)
-	if c.conv.inPositionBox() == nil || !io.Inputs[types.InBoxInPosition] {
-		t.Fatal("expected box in position")
+	step(c, 60)
+	if c.conv.applyBox() == nil || !io.Inputs[types.InBoxInPosition] {
+		t.Fatal("expected box in apply zone")
 	}
 
 	// Paste onto the box.
@@ -147,7 +147,7 @@ func TestFullApplyFlow(t *testing.T) {
 	if c.robot.state != RobotIdle {
 		t.Fatalf("expected robot idle after apply, got %s", c.robot.state)
 	}
-	b := c.conv.inPositionBox()
+	b := c.conv.boxByID(1)
 	if b == nil || !b.HasLabel || b.Code == "" {
 		t.Fatalf("expected box with label, got hasLabel=%v code=%q", b != nil && b.HasLabel, b.Code)
 	}
@@ -155,23 +155,17 @@ func TestFullApplyFlow(t *testing.T) {
 		t.Error("robot should not hold a label after successful apply")
 	}
 
-	// Release to the scanner; scan should decode OK.
-	io.Outputs[types.OutConveyorRelease] = true
-	step(c, 1)
-	io.Outputs[types.OutConveyorRelease] = false
+	// The box keeps moving through the scanner.
 	step(c, 110)
-	if c.conv.atScannerBox() == nil || !io.Inputs[types.InBoxAtScanner] {
-		t.Fatal("expected box at scanner")
+	if c.labelsScanned != 1 {
+		t.Fatalf("expected one scanned box, got %d", c.labelsScanned)
 	}
-	if !io.Inputs[types.InScannerReadOK] {
-		t.Error("expected scan read OK")
+	if !c.SetVerification(1, true) {
+		t.Fatal("expected verification target")
 	}
 
-	// Pass gate → clears sorter.
-	io.Outputs[types.OutSorterPass] = true
-	step(c, 1)
-	io.Outputs[types.OutSorterPass] = false
-	step(c, 110)
+	// The verified box continues through the sorter.
+	step(c, 220)
 	if c.labelsApplied != 1 {
 		t.Errorf("expected 1 label applied, got %d", c.labelsApplied)
 	}
@@ -198,7 +192,7 @@ func TestPasteFailureKeepsLabelAndRejectsBox(t *testing.T) {
 	step(c, 60)
 
 	c.FeedBox()
-	step(c, 110)
+	step(c, 60)
 
 	io.Outputs[types.OutRobotPasteRequest] = true
 	step(c, 1)
@@ -214,22 +208,19 @@ func TestPasteFailureKeepsLabelAndRejectsBox(t *testing.T) {
 	if c.robot.state != RobotWaiting {
 		t.Errorf("expected robot waiting for next box, got %s", c.robot.state)
 	}
-	if b := c.conv.inPositionBox(); b == nil || b.HasLabel {
+	if b := c.conv.boxByID(1); b == nil || b.HasLabel {
 		t.Error("expected box to remain unlabeled after paste failure")
 	}
 
-	// Unlabeled box → blank scan → reject.
-	io.Outputs[types.OutConveyorRelease] = true
-	step(c, 1)
-	io.Outputs[types.OutConveyorRelease] = false
-	step(c, 110)
-	if io.Inputs[types.InScannerReadOK] {
-		t.Error("expected blank scan to fail decoding")
+	// Unlabeled box continues through a blank scan and is rejected.
+	step(c, 210)
+	if c.labelsScanned != 1 {
+		t.Errorf("expected blank box to be scanned, got %d", c.labelsScanned)
 	}
-	io.Outputs[types.OutSorterReject] = true
-	step(c, 1)
-	io.Outputs[types.OutSorterReject] = false
-	step(c, 110)
+	if !c.SetVerification(1, false) {
+		t.Fatal("expected verification target")
+	}
+	step(c, 220)
 	if c.labelsRejected != 1 {
 		t.Errorf("expected 1 rejected, got %d", c.labelsRejected)
 	}
@@ -246,23 +237,20 @@ func TestScanFailureRejectsLabeledBox(t *testing.T) {
 	io.Outputs[types.OutRobotPickRequest] = false
 	step(c, 60)
 	c.FeedBox()
-	step(c, 110)
+	step(c, 60)
 	io.Outputs[types.OutRobotPasteRequest] = true
 	step(c, 1)
 	io.Outputs[types.OutRobotPasteRequest] = false
 	step(c, 40)
-	io.Outputs[types.OutConveyorRelease] = true
-	step(c, 1)
-	io.Outputs[types.OutConveyorRelease] = false
-	step(c, 110)
+	step(c, 210)
 
 	if io.Inputs[types.InScannerReadOK] {
 		t.Error("expected scan to fail")
 	}
-	io.Outputs[types.OutSorterReject] = true
-	step(c, 1)
-	io.Outputs[types.OutSorterReject] = false
-	step(c, 110)
+	if !c.SetVerification(1, false) {
+		t.Fatal("expected verification target")
+	}
+	step(c, 220)
 	if c.labelsRejected != 1 {
 		t.Errorf("expected 1 rejected, got %d", c.labelsRejected)
 	}

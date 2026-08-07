@@ -161,7 +161,9 @@ func (s *Server) handleWebSocketMessages(cw *connWriter) {
 }
 
 func (s *Server) sendPeriodicUpdates(cw *connWriter) {
-	ticker := time.NewTicker(500 * time.Millisecond)
+	// Stream often enough for the browser to interpolate continuous conveyor
+	// motion without making the animation depend on sparse half-second frames.
+	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
 
 	for {
@@ -257,6 +259,10 @@ func (s *Server) processAction(msg HMIMessage) PLCResponse {
 
 	case "feedBox":
 		err = eng.FeedBox()
+
+	case "setAutoFeed":
+		enabled, _ := msg.Data["enabled"].(bool)
+		eng.SetExecuteAutoFeed(enabled)
 
 	case "resetError":
 		err = eng.ResetError()
