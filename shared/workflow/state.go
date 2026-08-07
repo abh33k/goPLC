@@ -40,7 +40,14 @@ func NewStateMachine() *StateMachine {
 			{From: types.RUNNING, To: types.CYCLE_COMPLETED, Event: types.EventCycleComplete},
 			{From: types.CYCLE_COMPLETED, To: types.SAMPLE_CONFIRMED, Event: types.EventRunSameOBD},
 			{From: types.CYCLE_COMPLETED, To: types.LOGGED_IN, Event: types.EventRunNewOBD},
-			// Logout from any non-RUNNING state
+			// Emergency stop halts an active/prepared/completed line into
+			// FAULTED so both engines always land in the same state; reset
+			// restores the retained batch back to PREPARED.
+			{From: types.RUNNING, To: types.FAULTED, Event: types.EventEmergencyStop},
+			{From: types.PREPARED, To: types.FAULTED, Event: types.EventEmergencyStop},
+			{From: types.CYCLE_COMPLETED, To: types.FAULTED, Event: types.EventEmergencyStop},
+			{From: types.FAULTED, To: types.PREPARED, Event: types.EventResetSystem},
+			// Logout from any non-RUNNING, non-FAULTED state
 			{From: types.LOGGED_IN, To: types.IDLE, Event: types.EventLogout},
 			{From: types.OBD_SELECTED, To: types.IDLE, Event: types.EventLogout},
 			{From: types.SAMPLE_CONFIRMED, To: types.IDLE, Event: types.EventLogout},
@@ -141,7 +148,14 @@ func NewPLC2StateMachine() *StateMachine {
 			{From: types.PREPARED, To: types.RUNNING, Event: types.EventStartCycle},
 			{From: types.RUNNING, To: types.CYCLE_COMPLETED, Event: types.EventCycleComplete},
 			{From: types.CYCLE_COMPLETED, To: types.LOGGED_IN, Event: types.EventAcknowledgeCompletion},
-			// Logout from any non-RUNNING state
+			// Emergency stop halts an active/prepared/completed line into FAULTED
+			// so both engines always land in the same state; reset restores to
+			// PREPARED with the retained batch.
+			{From: types.RUNNING, To: types.FAULTED, Event: types.EventEmergencyStop},
+			{From: types.PREPARED, To: types.FAULTED, Event: types.EventEmergencyStop},
+			{From: types.CYCLE_COMPLETED, To: types.FAULTED, Event: types.EventEmergencyStop},
+			{From: types.FAULTED, To: types.PREPARED, Event: types.EventResetSystem},
+			// Logout from any non-RUNNING, non-FAULTED state
 			{From: types.LOGGED_IN, To: types.IDLE, Event: types.EventLogout},
 			{From: types.PREPARED, To: types.IDLE, Event: types.EventLogout},
 			{From: types.CYCLE_COMPLETED, To: types.IDLE, Event: types.EventLogout},

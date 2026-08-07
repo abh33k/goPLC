@@ -7,7 +7,6 @@ let selectedStation = '51';
 let pendingPrintCallback = false;
 let statusTimers = { m1: null, m2: null };
 let preset = { M1: {}, M2: {} };
-let emergencyStopActive = false;
 
 const stateColors = {
     'IDLE': '#9a9898',
@@ -17,7 +16,8 @@ const stateColors = {
     'LINE_CLEARED': '#30d158',
     'PREPARED': '#30d158',
     'RUNNING': '#007aff',
-    'CYCLE_COMPLETED': '#30d158'
+    'CYCLE_COMPLETED': '#30d158',
+    'FAULTED': '#ff3b30'
 };
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -165,6 +165,8 @@ function showStatus(plc, message, type) {
 
 function handlePLCUpdate(data) {
     if (data.PLC1) {
+        const cellData = data.PLC1.data && data.PLC1.data.cell;
+        if (cellData && window.setAnimCell) window.setAnimCell(cellData);
         const changed = data.PLC1.state !== prevState.PLC1;
         plcData.PLC1 = data.PLC1;
         if (changed) {
@@ -184,6 +186,7 @@ function handlePLCUpdate(data) {
             updateM2Dynamic(data.PLC2);
         }
     }
+    updateEstopButton();
 }
 
 function handleActionResponse(resp) {
@@ -233,7 +236,7 @@ function renderM1Screen(state, d) {
     const msg = document.getElementById('m1-message');
     const stateBar = document.getElementById('m1-state');
 
-    const logoutDisabled = state === 'RUNNING' || state === 'CYCLE_COMPLETED';
+    const logoutDisabled = state === 'RUNNING' || state === 'CYCLE_COMPLETED' || state === 'FAULTED';
     user.innerHTML = state !== 'IDLE' && d.operator
         ? `<span class="user-name">Operator: <strong>${d.operator}</strong></span>
            <button class="btn btn-logout" onclick="m1Logout()" ${logoutDisabled ? 'disabled' : ''}>Logout</button>`
@@ -301,27 +304,58 @@ function renderM1Screen(state, d) {
             msg.className = 'panel-message info';
             break;
         case 'RUNNING':
-            const elapsed = formatTime(d.elapsedTimeMs || 0);
-            const cycle = formatTime(d.cycleTimeMs || 0);
-            const pct = d.cycleTimeMs > 0 ? Math.min(100, Math.round((d.elapsedTimeMs / d.cycleTimeMs) * 100)) : 0;
+            const cell = d.cell || {};
+            const printerState = (cell.printer && cell.printer.state) || '--';
+            const robotState = (cell.robot && cell.robot.state) || '--';
+            const seqPrinted = d.labelsPrinted > 0 ? d.labelsPrinted : 0;
+            const appliedCount = d.labelsApplied > 0 ? d.labelsApplied : 0;
+            const faultText = d.faultType ? d.faultType.toUpperCase() : '';
+            const faultBanner = d.fault
+                ? `<div class="fault-banner">
+                     FAULT: ${faultText} — label ${seqPrinted > 0 ? seqPrinted : 'current'} failed.
+                     ${faultText === 'PICK' ? 'Remove any stuck label from the applicator, then reset.' : 'Check the printer, then reset to reprint the current label.'}
+                     <button class="btn btn-warning" onclick="m1ResetError()">Reset Error</button>
+                   </div>`
+                : '';
             main.innerHTML = `
                 <h3 style="color: ${color}">RUNNING CYCLE</h3>
-                <div class="cycle-timer">
-                    <div class="timer-value">${elapsed} / ${cycle}</div>
-                    <div class="progress-bar"><div class="progress-fill" style="width: ${pct}%">${pct}%</div></div>
-                </div>`;
+                <div class="cell-strip">
+                    <div class="cell-list">
+                        <div class="cell-row"><span class="cell-label">PRINTER</span><span class="cell-value">${printerState}</span></div>
+                        <div class="cell-row"><span class="cell-label">ROBOT</span><span class="cell-value">${robotState}</span></div>
+                        <div class="cell-row"><span class="cell-label">PRINTED</span><span class="cell-value">${seqPrinted}</span></div>
+                        <div class="cell-row"><span class="cell-label">APPLIED</span><span class="cell-value ok">${appliedCount}</span></div>
+                    </div>
+                </div>
+                <div class="btn-row">
+                    <button class="btn btn-primary" onclick="m1FeedBox()">Feed Box</button>
+                </div>
+                ${faultBanner}`;
             msg.innerHTML = '';
             msg.className = 'panel-message';
             break;
         case 'CYCLE_COMPLETED':
             main.innerHTML = `
                 <h3 style="color: ${color}">CYCLE COMPLETED</h3>
-                <div class="btn-row">
+                <div class="btn-stack">
                     <button class="btn btn-success" onclick="m1RunSameOBD()">Run with Same OBD</button>
                     <button class="btn btn-primary" onclick="m1RunNewOBD()">Run with New OBD</button>
                 </div>`;
             msg.innerHTML = `Completed ${d.quantity || 0} labels.`;
             msg.className = 'panel-message success';
+            break;
+        case 'FAULTED':
+            main.innerHTML = `
+                <h3 style="color: ${color}">FAULTED — E-STOP</h3>
+                <div class="batch-summary">
+                    <div class="var-row"><span class="var-label">OBD</span><span class="var-value">${d.obd || '[TBC]'}</span></div>
+                    <div class="var-row"><span class="var-label">BatchCard</span><span class="var-value">${d.bcid || '[TBC]'}</span></div>
+                    <div class="var-row"><span class="var-label">QTY</span><span class="var-value">${d.quantity > 0 ? d.quantity : '[TBC]'}</span></div>
+                    <div class="var-row"><span class="var-label">Status</span><span class="var-value">Halted — batch retained as incomplete</span></div>
+                </div>
+                <button class="btn btn-warning" onclick="resetSystem()">Reset System</button>`;
+            msg.innerHTML = 'Cycle halted by E-Stop. Reset System to restore the line and re-run.';
+            msg.className = 'panel-message error';
             break;
     }
 
@@ -369,7 +403,7 @@ function renderM2Screen(state, d) {
     const msg = document.getElementById('m2-message');
     const stateBar = document.getElementById('m2-state');
 
-    const logoutDisabled = state === 'RUNNING' || state === 'CYCLE_COMPLETED';
+    const logoutDisabled = state === 'RUNNING' || state === 'CYCLE_COMPLETED' || state === 'FAULTED';
     user.innerHTML = state !== 'IDLE' && d.operator
         ? `<span class="user-name">Operator: <strong>${d.operator}</strong></span>
            <button class="btn btn-logout" onclick="m2Logout()" ${logoutDisabled ? 'disabled' : ''}>Logout</button>`
@@ -400,14 +434,17 @@ function renderM2Screen(state, d) {
             msg.className = 'panel-message info';
             break;
         case 'RUNNING':
-            const elapsed = formatTime(d.elapsedTimeMs || 0);
-            const cycle = formatTime(d.cycleTimeMs || 0);
-            const pct = d.cycleTimeMs > 0 ? Math.min(100, Math.round((d.elapsedTimeMs / d.cycleTimeMs) * 100)) : 0;
+            const passCount = d.labelsPassed > 0 ? d.labelsPassed : 0;
+            const rejectCount = d.labelsRejected > 0 ? d.labelsRejected : 0;
+            const scannedCount = d.labelsScanned > 0 ? d.labelsScanned : 0;
             main.innerHTML = `
                 <h3 style="color: ${color}">RUNNING VERIFICATION</h3>
-                <div class="cycle-timer">
-                    <div class="timer-value">${elapsed} / ${cycle}</div>
-                    <div class="progress-bar"><div class="progress-fill" style="width: ${pct}%">${pct}%</div></div>
+                <div class="cell-strip">
+                    <div class="cell-list">
+                        <div class="cell-row"><span class="cell-label">SCANNED</span><span class="cell-value">${scannedCount}</span></div>
+                        <div class="cell-row"><span class="cell-label">PASSED</span><span class="cell-value ok">${passCount}</span></div>
+                        <div class="cell-row"><span class="cell-label">REJECTED</span><span class="cell-value">${rejectCount}</span></div>
+                    </div>
                 </div>`;
             msg.innerHTML = '';
             msg.className = 'panel-message';
@@ -418,6 +455,18 @@ function renderM2Screen(state, d) {
                 <button class="btn btn-success" onclick="m2Acknowledge()">Acknowledge Completion</button>`;
             msg.innerHTML = 'Verification cycle completed.';
             msg.className = 'panel-message success';
+            break;
+        case 'FAULTED':
+            main.innerHTML = `
+                <h3 style="color: ${color}">FAULTED — E-STOP</h3>
+                <div class="batch-summary">
+                    <div class="var-row"><span class="var-label">OBD</span><span class="var-value">${d.obd || '[TBC]'}</span></div>
+                    <div class="var-row"><span class="var-label">BatchCard</span><span class="var-value">${d.bcid || '[TBC]'}</span></div>
+                    <div class="var-row"><span class="var-label">Status</span><span class="var-value">Halted — awaiting Reset System</span></div>
+                </div>
+                <button class="btn btn-warning" onclick="resetSystem()">Reset System</button>`;
+            msg.innerHTML = 'Verification halted by E-Stop.';
+            msg.className = 'panel-message error';
             break;
     }
 
@@ -440,14 +489,6 @@ function renderM2Variables(state, d) {
     ).join('');
 }
 
-function formatTime(ms) {
-    const totalSeconds = Math.floor(ms / 1000);
-    const h = Math.floor(totalSeconds / 3600);
-    const m = Math.floor((totalSeconds % 3600) / 60);
-    const s = totalSeconds % 60;
-    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-}
-
 function sendAction(plc, action, data = {}) {
     if (!ws || ws.readyState !== WebSocket.OPEN) {
         showStatus(plc, 'Not connected to server', 'error');
@@ -462,17 +503,23 @@ function showSystemStatus(message) {
 }
 
 function resetSystem() {
-    showSystemStatus('RESET SYSTEM is not implemented');
+    if (!confirm('Reset System?\n\nA fault must be cleared before the line can resume. The batch is retained as incomplete.')) return;
+    sendAction('PLC1', 'resetSystem');
+    showSystemStatus('RESET SYSTEM');
 }
 
 function toggleEmergencyStop() {
-    emergencyStopActive = !emergencyStopActive;
+    sendAction('PLC1', 'estop');
+    showSystemStatus('E-STOP');
+}
+
+function updateEstopButton() {
+    const active = plcData.PLC1 && plcData.PLC1.state === 'FAULTED';
     const button = document.getElementById('emergency-stop-btn');
     if (button) {
-        button.classList.toggle('estop-active', emergencyStopActive);
-        button.setAttribute('aria-pressed', emergencyStopActive ? 'true' : 'false');
+        button.classList.toggle('estop-active', !!active);
+        button.setAttribute('aria-pressed', active ? 'true' : 'false');
     }
-    showSystemStatus(emergencyStopActive ? 'E-STOP is active (dummy)' : 'E-STOP is reset (dummy)');
 }
 
 function m1Login() {
@@ -514,6 +561,14 @@ function m1ClearLine() {
     sendAction('PLC1', 'clearLine');
 }
 
+function m1FeedBox() {
+    sendAction('PLC1', 'feedBox');
+}
+
+function m1ResetError() {
+    sendAction('PLC1', 'resetError');
+}
+
 function m1PreparePrint() {
     const mat = document.getElementById('m1-mat').value;
     const lot = document.getElementById('m1-lot').value;
@@ -547,3 +602,555 @@ function m2Acknowledge() {
 function startBothCycles() {
     sendAction('PLC1', 'startBothCycles', { cycleTimeMs: 30000 });
 }
+
+/* ---- Cell animation panel (live-synced canvas) ---- */
+(function () {
+    const canvas = document.getElementById('simCanvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const W = 800, H = 600;
+
+    const BELT_Y = 300, BELT_H = 50;
+    const BELT_TOP = BELT_Y - BELT_H / 2, BELT_BOT = BELT_Y + BELT_H / 2;
+    const BELT_LEFT = 80, BELT_RIGHT = 720;
+    const ROBOT_X = 250, ROBOT_Y = 365;
+    const PRINTER_X = 285, PRINTER_Y = 225, LABEL_OFFSET_Y = 27;
+    const SCANNER_X = 500, CHUTE_X = 620;
+    const CHUTE_PASS_Y = 420, CHUTE_REJECT_Y = 180;
+    const SORT_X = 620, SPAWN_X = 60;
+    const ARM_LENGTH_1 = 80, ARM_LENGTH_2 = 70;
+    const BOX_SIZE_PX = 32;
+    const BELT_SPEED = 120;
+    const BOX_COLORS = ['#e74c3c', '#3498db', '#2ecc71', '#f39c12', '#9b59b6', '#1abc9c', '#e67e22'];
+
+    const boxXTarget = {
+        spawning: SPAWN_X,
+        conveying: ROBOT_X,
+        in_position: ROBOT_X,
+        to_scanner: SCANNER_X,
+        sorting: SORT_X,
+        done: SORT_X
+    };
+
+    let cell = null;
+    let boxes = [];
+    let scara = { phase: 'idle', reach: 0.6, angle: 0.3, zDown: false, holdingLabel: false, trackX: ROBOT_X };
+    let lastTick = performance.now();
+
+    function el(id) { return document.getElementById(id); }
+
+    function lerp(a, b, t) { return a + (b - a) * Math.min(1, Math.max(0, t)); }
+
+    function reconcileBoxes(snapBoxes) {
+        const byId = new Map(boxes.map(b => [b.id, b]));
+        const kept = [];
+        for (const sb of snapBoxes) {
+            const existing = byId.get(sb.id);
+            if (existing) {
+                existing.phase = sb.phase;
+                existing.hasLabel = sb.hasLabel;
+                existing.code = sb.code;
+                existing.routed = sb.routed;
+                kept.push(existing);
+            } else {
+                kept.push({
+                    id: sb.id,
+                    x: SPAWN_X,
+                    y: BELT_Y,
+                    phase: sb.phase,
+                    hasLabel: sb.hasLabel,
+                    code: sb.code,
+                    routed: sb.routed,
+                    color: BOX_COLORS[Math.abs(sb.id) % BOX_COLORS.length]
+                });
+            }
+        }
+        boxes = kept;
+    }
+
+    function advanceBoxes(dt) {
+        for (const b of boxes) {
+            const target = boxXTarget[b.phase];
+            if (target !== undefined) {
+                if (b.x < target) b.x = Math.min(target, b.x + BELT_SPEED * dt);
+                else if (b.x > target) b.x = Math.max(target, b.x - BELT_SPEED * dt);
+            }
+            if (b.phase === 'sorting') {
+                const ty = b.routed === 'reject' ? CHUTE_REJECT_Y : b.routed === 'pass' ? CHUTE_PASS_Y : BELT_Y;
+                b.y = lerp(b.y, ty, dt * 3);
+            } else {
+                b.y = BELT_Y;
+            }
+        }
+        boxes = boxes.filter(b => b.phase !== 'done');
+    }
+
+    function updateScara(dt) {
+        if (!cell || !cell.robot) { scara.phase = 'idle'; return; }
+        scara.phase = cell.robot.state || 'idle';
+        scara.holdingLabel = !!cell.robot.holdingLabel;
+
+        const st = scara.phase;
+        const useBox = st === 'tracking' || st === 'pasting';
+        const usePrint = st === 'picking';
+        const useWait = st === 'waiting';
+
+        let tx, ty;
+        if (useBox) {
+            const target = boxes.find(b => b.id === cell.robot.targetBoxID) || boxes.find(b => b.phase === 'in_position');
+            tx = target ? target.x : scara.trackX;
+            ty = BELT_Y;
+        } else if (useWait) {
+            tx = PRINTER_X; ty = BELT_Y;
+        } else if (usePrint) {
+            tx = PRINTER_X; ty = PRINTER_Y + LABEL_OFFSET_Y;
+        } else {
+            scara.angle = Math.atan2(PRINTER_X - ROBOT_X, ROBOT_Y - (PRINTER_Y + LABEL_OFFSET_Y));
+            scara.reach = 0.28;
+            scara.zDown = false;
+            return;
+        }
+
+        scara.trackX = tx;
+        const dx = tx - ROBOT_X, dy = ty - ROBOT_Y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        const targetReach = Math.min(dist / (ARM_LENGTH_1 + ARM_LENGTH_2), 1);
+        scara.reach = lerp(scara.reach, targetReach, dt * 3);
+        scara.zDown = st === 'picking' || st === 'pasting';
+    }
+
+    function roundRect(ctx, x, y, w, h, r) {
+        ctx.moveTo(x + r, y);
+        ctx.lineTo(x + w - r, y);
+        ctx.arcTo(x + w, y, x + w, y + r, r);
+        ctx.lineTo(x + w, y + h - r);
+        ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+        ctx.lineTo(x + r, y + h);
+        ctx.arcTo(x, y + h, x, y + h - r, r);
+        ctx.lineTo(x, y + r);
+        ctx.arcTo(x, y, x + r, y, r);
+    }
+
+    function drawFactoryFloor() {
+        ctx.fillStyle = '#2d2d3d';
+        ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = '#33334415';
+        for (let x = 0; x < W; x += 4) {
+            for (let y = 0; y < H; y += 4) {
+                if (((x * 7 + y * 13) % 17) < 5) ctx.fillRect(x, y, 2, 2);
+            }
+        }
+        ctx.strokeStyle = '#33335518';
+        ctx.lineWidth = 1;
+        for (let x = 0; x < W; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+        for (let y = 0; y < H; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+    }
+
+    function drawConveyor(time) {
+        ctx.save();
+        ctx.fillStyle = '#3a3a4a';
+        ctx.fillRect(BELT_LEFT, BELT_TOP, BELT_RIGHT - BELT_LEFT, BELT_H);
+        const stripeW = 12;
+        const moving = cell && cell.robot && cell.robot.state === 'tracking';
+        const offset = moving ? (time * BELT_SPEED * 0.05) % stripeW : 0;
+        ctx.fillStyle = '#4a4a5a';
+        for (let x = BELT_LEFT + offset; x < BELT_RIGHT; x += stripeW * 2) ctx.fillRect(x, BELT_TOP + 2, stripeW, BELT_H - 4);
+        ctx.strokeStyle = '#555566';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(BELT_LEFT, BELT_TOP, BELT_RIGHT - BELT_LEFT, BELT_H);
+
+        ctx.fillStyle = '#666677';
+        const rollerAngle = moving ? time * BELT_SPEED * 0.1 : 0;
+        for (const rx of [BELT_LEFT, BELT_RIGHT]) {
+            ctx.save();
+            ctx.translate(rx, BELT_Y);
+            ctx.rotate(rollerAngle);
+            ctx.beginPath(); ctx.arc(0, 0, 8, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#555566'; ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(-5, 0); ctx.lineTo(5, 0); ctx.stroke();
+            ctx.restore();
+        }
+
+        ctx.fillStyle = '#444455';
+        for (const x of [-6, -3, 0, 3, 6].map(v => 300 + v * 50)) {
+            if (x > BELT_LEFT && x < BELT_RIGHT) {
+                ctx.fillRect(x - 3, BELT_TOP - 4, 6, BELT_H + 8);
+                ctx.fillRect(x - 4, BELT_BOT + 4, 3, 12);
+                ctx.fillRect(x + 1, BELT_BOT + 4, 3, 12);
+            }
+        }
+        ctx.restore();
+    }
+
+    function drawFeeder(time) {
+        ctx.save();
+        ctx.fillStyle = '#3a3a5c';
+        ctx.strokeStyle = '#4a4a6c';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); roundRect(ctx, BELT_LEFT - 40, BELT_TOP - 15, 45, BELT_H + 30, 5); ctx.fill(); ctx.stroke();
+
+        const hasBoxes = boxes.length > 0;
+        const arrowX = BELT_LEFT - 15 + (hasBoxes ? Math.sin(time * 4) * 5 : 0);
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.moveTo(arrowX + 10, BELT_Y);
+        ctx.lineTo(arrowX - 5, BELT_Y - 8);
+        ctx.lineTo(arrowX - 5, BELT_Y + 8);
+        ctx.closePath(); ctx.fill();
+
+        ctx.fillStyle = '#ef4444';
+        ctx.shadowColor = '#ef4444';
+        ctx.shadowBlur = hasBoxes ? 6 : 2;
+        ctx.beginPath(); ctx.arc(BELT_LEFT - 22, BELT_TOP - 8, 3, 0, Math.PI * 2); ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.restore();
+    }
+
+    function drawPrinter(time) {
+        const pw = 60, ph = 35;
+        const st = (cell && cell.printer && cell.printer.state) || 'idle';
+        const isFault = !!(cell && cell.printer && cell.printer.fault);
+        ctx.save();
+        ctx.fillStyle = isFault ? '#3a2a2a' : '#e8e8f0';
+        ctx.strokeStyle = isFault ? '#ef4444' : '#999999';
+        ctx.lineWidth = isFault ? 2 : 1.5;
+        ctx.beginPath(); roundRect(ctx, PRINTER_X - pw / 2, PRINTER_Y - ph / 2, pw, ph, 4); ctx.fill(); ctx.stroke();
+
+        ctx.fillStyle = '#333344';
+        ctx.font = 'bold 8px monospace';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('PRINTER', PRINTER_X, PRINTER_Y - 4);
+
+        const sc = isFault ? '#ef4444' : st === 'ready' ? '#22c55e' : st === 'printing' ? '#fbbf24' : st === 'plate_empty' ? '#ef4444' : '#666666';
+        const stLabel = isFault ? 'FAULT' : st === 'ready' ? 'READY' : st === 'printing' ? 'PRINTING' : st === 'plate_empty' ? 'EMPTY' : 'IDLE';
+        ctx.fillStyle = sc;
+        ctx.shadowColor = sc;
+        ctx.shadowBlur = (isFault || st === 'ready' || st === 'printing') ? 6 : 0;
+        ctx.beginPath(); ctx.arc(PRINTER_X + pw / 2 - 7, PRINTER_Y + ph / 2 - 7, 3, 0, Math.PI * 2); ctx.fill();
+        ctx.shadowBlur = 0;
+
+        ctx.font = '6px monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText(stLabel, PRINTER_X + pw / 2 - 2, PRINTER_Y + ph / 2 - 2);
+
+        if (st === 'ready') {
+            ctx.fillStyle = '#f0f0e0';
+            ctx.strokeStyle = '#aaaaaa';
+            ctx.lineWidth = 0.5;
+            ctx.fillRect(PRINTER_X - 7, PRINTER_Y + ph / 2 + 4, 14, 10);
+            ctx.strokeRect(PRINTER_X - 7, PRINTER_Y + ph / 2 + 4, 14, 10);
+        }
+        if (st === 'printing') {
+            const pulse = 0.5 + 0.5 * Math.sin(time * 8);
+            ctx.fillStyle = `rgba(251, 191, 36, ${0.2 + pulse * 0.2})`;
+            ctx.fillRect(PRINTER_X - pw / 2, PRINTER_Y + ph / 2 + 2, pw, 3);
+        }
+        ctx.restore();
+    }
+
+    function drawBox(box) {
+        const s = 32, hs = s / 2;
+        ctx.save();
+        ctx.translate(box.x, box.y);
+
+        ctx.shadowColor = '#00000066';
+        ctx.shadowBlur = 4;
+        ctx.shadowOffsetY = 2;
+
+        ctx.fillStyle = box.color;
+        ctx.strokeStyle = '#00000044';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); roundRect(ctx, -hs, -hs, s, s, 3); ctx.fill(); ctx.stroke();
+
+        ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+
+        ctx.fillStyle = '#f5f5dc88';
+        ctx.fillRect(-hs + 3, -hs + 3, s - 6, s - 6);
+
+        if (box.hasLabel) {
+            ctx.fillStyle = '#ffffffdd';
+            ctx.strokeStyle = '#33333366';
+            ctx.lineWidth = 0.8;
+            ctx.fillRect(-11, -7, 22, 10);
+            ctx.strokeRect(-11, -7, 22, 10);
+            ctx.fillStyle = '#999999';
+            ctx.font = '5px sans-serif';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText('L', 0, -2);
+        }
+
+        const isTracked = cell && cell.robot && cell.robot.targetBoxID === box.id;
+        if (isTracked) {
+            const pulse = 0.4 + 0.3 * Math.sin(Date.now() * 0.008);
+            ctx.strokeStyle = `rgba(34, 197, 94, ${pulse})`;
+            ctx.lineWidth = 2;
+            ctx.setLineDash([4, 3]);
+            ctx.strokeRect(-hs - 3, -hs - 3, s + 6, s + 6);
+            ctx.setLineDash([]);
+        }
+
+        ctx.restore();
+    }
+
+    function drawScaraArm() {
+        const baseX = ROBOT_X, baseY = ROBOT_Y;
+        ctx.save();
+
+        ctx.fillStyle = '#555566';
+        ctx.strokeStyle = '#444455';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(baseX, baseY, 18, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath(); ctx.arc(baseX, baseY, 12, 0, Math.PI * 2); ctx.fill();
+
+        const useBox = scara.phase === 'tracking' || scara.phase === 'pasting';
+        const usePrint = scara.phase === 'picking';
+        const useWait = scara.phase === 'waiting';
+        const isDir = (useBox || usePrint || useWait) && scara.reach > 0.01;
+
+        let j1x, j1y, endX, endY;
+
+        if (isDir) {
+            let tx, ty;
+            if (useBox) { tx = scara.trackX; ty = BELT_Y; }
+            else if (useWait) { tx = PRINTER_X; ty = BELT_Y; }
+            else { tx = PRINTER_X; ty = PRINTER_Y + LABEL_OFFSET_Y; }
+
+            const dx = tx - baseX, dy = ty - baseY;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist > 0) {
+                const nx = dx / dist, ny = dy / dist;
+                const totalLen = (ARM_LENGTH_1 + ARM_LENGTH_2) * scara.reach;
+                const ratio = ARM_LENGTH_1 / (ARM_LENGTH_1 + ARM_LENGTH_2);
+                const elbowBend = useBox && scara.reach > 0.5 ? 8 : 0;
+                j1x = baseX + nx * totalLen * ratio - ny * elbowBend;
+                j1y = baseY + ny * totalLen * ratio + nx * elbowBend;
+                endX = baseX + nx * totalLen;
+                endY = baseY + ny * totalLen;
+            } else {
+                j1x = baseX; j1y = baseY - ARM_LENGTH_1 * scara.reach;
+                endX = baseX; endY = baseY - (ARM_LENGTH_1 + ARM_LENGTH_2) * scara.reach;
+            }
+        } else {
+            const a = scara.angle, r = scara.reach;
+            j1x = baseX + Math.sin(a) * ARM_LENGTH_1 * r;
+            j1y = baseY - Math.cos(a) * ARM_LENGTH_1 * r;
+            endX = j1x + Math.sin(a) * ARM_LENGTH_2 * r;
+            endY = j1y - Math.cos(a) * ARM_LENGTH_2 * r;
+        }
+
+        ctx.shadowColor = '#00000055'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
+        ctx.strokeStyle = '#7a8599'; ctx.lineWidth = 8; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(baseX, baseY); ctx.lineTo(j1x, j1y); ctx.stroke();
+        ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath(); ctx.arc(j1x, j1y, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#c5841a';
+        ctx.beginPath(); ctx.arc(j1x, j1y, 2.5, 0, Math.PI * 2); ctx.fill();
+
+        ctx.shadowColor = '#00000044'; ctx.shadowBlur = 4; ctx.shadowOffsetY = 1;
+        ctx.strokeStyle = '#6a7589'; ctx.lineWidth = 6;
+        ctx.beginPath(); ctx.moveTo(j1x, j1y); ctx.lineTo(endX, endY); ctx.stroke();
+        ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+
+        const gSize = scara.holdingLabel ? 4 : 6;
+        ctx.fillStyle = scara.holdingLabel ? '#f5f5dc' : '#444455';
+        ctx.beginPath(); ctx.arc(endX, endY, gSize, 0, Math.PI * 2); ctx.fill();
+
+        if (scara.zDown) {
+            ctx.strokeStyle = '#ff660066'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+            ctx.beginPath();
+            ctx.moveTo(endX - 4, endY - 4); ctx.lineTo(endX + 4, endY + 4);
+            ctx.moveTo(endX + 4, endY - 4); ctx.lineTo(endX - 4, endY + 4);
+            ctx.stroke(); ctx.setLineDash([]);
+        }
+
+        if (useBox && cell && cell.robot && cell.robot.targetBoxID) {
+            ctx.strokeStyle = '#22c55e33'; ctx.lineWidth = 1; ctx.setLineDash([2, 4]);
+            ctx.beginPath(); ctx.moveTo(endX, endY); ctx.lineTo(scara.trackX, BELT_Y); ctx.stroke();
+            ctx.setLineDash([]);
+        }
+
+        ctx.restore();
+    }
+
+    function computeEndEffector() {
+        const baseX = ROBOT_X, baseY = ROBOT_Y;
+        const useBox = scara.phase === 'tracking' || scara.phase === 'pasting';
+        const usePrint = scara.phase === 'picking';
+        const useWait = scara.phase === 'waiting';
+        const isDir = (useBox || usePrint || useWait) && scara.reach > 0.01;
+
+        if (isDir) {
+            let tx, ty;
+            if (useBox) { tx = scara.trackX; ty = BELT_Y; }
+            else if (useWait) { tx = PRINTER_X; ty = BELT_Y; }
+            else { tx = PRINTER_X; ty = PRINTER_Y + LABEL_OFFSET_Y; }
+            const dx = tx - baseX, dy = ty - baseY;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist > 0) {
+                const nx = dx / dist, ny = dy / dist;
+                const totalLen = (ARM_LENGTH_1 + ARM_LENGTH_2) * scara.reach;
+                return { x: Math.round(baseX + nx * totalLen), y: Math.round(baseY + ny * totalLen) };
+            }
+        }
+
+        const a = scara.angle, r = scara.reach;
+        const j1x = baseX + Math.sin(a) * ARM_LENGTH_1 * r;
+        const j1y = baseY - Math.cos(a) * ARM_LENGTH_1 * r;
+        return { x: Math.round(j1x + Math.sin(a) * ARM_LENGTH_2 * r), y: Math.round(j1y - Math.cos(a) * ARM_LENGTH_2 * r) };
+    }
+
+    function drawScanner(time) {
+        ctx.save();
+        ctx.fillStyle = '#444455';
+        ctx.fillRect(SCANNER_X - 8, BELT_TOP - 20, 16, 20);
+        ctx.fillRect(SCANNER_X - 8, BELT_BOT, 16, 20);
+        ctx.fillStyle = '#333344';
+        ctx.fillRect(SCANNER_X - 15, BELT_TOP - 22, 30, 6);
+        ctx.fillRect(SCANNER_X - 15, BELT_BOT + 16, 30, 6);
+
+        const isScanning = boxes.some(b => b.phase === 'sorting' && Math.abs(b.x - SCANNER_X) < 40)
+            || (cell && cell.scanner && cell.scanner.readOK);
+        const laserColor = isScanning ? '#ff3333' : '#660000';
+        const alpha = isScanning ? 0.7 : 0.2;
+        const sweepOffset = isScanning ? Math.sin(time * 3) * 8 : 0;
+        ctx.strokeStyle = laserColor;
+        ctx.globalAlpha = alpha;
+        ctx.lineWidth = isScanning ? 3 : 2;
+        ctx.beginPath();
+        ctx.moveTo(SCANNER_X + sweepOffset, BELT_TOP + 2);
+        ctx.lineTo(SCANNER_X - sweepOffset, BELT_BOT - 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+
+        const ic = isScanning ? '#ef4444' : '#22c55e';
+        ctx.fillStyle = ic;
+        ctx.shadowColor = ic;
+        ctx.shadowBlur = isScanning ? 8 : 3;
+        ctx.beginPath(); ctx.arc(SCANNER_X, BELT_TOP - 28, 4, 0, Math.PI * 2); ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.restore();
+    }
+
+    function drawChute(x, y, color, label, angle) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle);
+        ctx.fillStyle = '#666677';
+        ctx.strokeStyle = '#555566';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); roundRect(ctx, -40, -12, 80, 24, 3); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#555566';
+        ctx.fillRect(-40, -14, 3, 28); ctx.fillRect(37, -14, 3, 28);
+        ctx.fillStyle = color;
+        ctx.shadowColor = color; ctx.shadowBlur = 6;
+        ctx.beginPath(); ctx.arc(30, 0, 4, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0;
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 8px sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(label, 0, 0);
+        ctx.restore();
+    }
+
+    function drawTitle() {
+        ctx.save();
+        ctx.fillStyle = '#ffffffaa';
+        ctx.font = 'bold 14px monospace';
+        ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+        ctx.fillText('FACTORY LABELING LINE - TOP VIEW', 10, 10);
+        ctx.fillStyle = '#ffffff99';
+        ctx.font = '10px monospace';
+        ctx.fillText('INPUT →', 10, BELT_Y - 6);
+        ctx.fillText('→ OUTPUT', BELT_RIGHT + 5, BELT_Y - 6);
+        ctx.fillStyle = '#ffffff77';
+        ctx.font = '9px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('SCARA ARM', ROBOT_X, ROBOT_Y + 30);
+        ctx.fillText('SCANNER', SCANNER_X, BELT_BOT + 42);
+        ctx.fillText('PASS', CHUTE_X, CHUTE_PASS_Y + 28);
+        ctx.fillText('REJECT', CHUTE_X, CHUTE_REJECT_Y - 28);
+        ctx.restore();
+    }
+
+    function drawFeedLines() {
+        ctx.strokeStyle = '#ffffff08';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2, 6]);
+        ctx.beginPath(); ctx.moveTo(PRINTER_X, PRINTER_Y + 18); ctx.lineTo(ROBOT_X, ROBOT_Y - 18); ctx.stroke();
+        ctx.setLineDash([]);
+    }
+
+    function drawDashedConnections() {
+        ctx.strokeStyle = '#22c55e33';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(BELT_RIGHT, BELT_Y); ctx.lineTo(CHUTE_X - 20, CHUTE_PASS_Y); ctx.stroke();
+        ctx.strokeStyle = '#ef444433';
+        ctx.beginPath(); ctx.moveTo(BELT_RIGHT, BELT_Y); ctx.lineTo(CHUTE_X - 20, CHUTE_REJECT_Y); ctx.stroke();
+        ctx.setLineDash([]);
+    }
+
+    function draw(time) {
+        ctx.clearRect(0, 0, W, H);
+        drawFactoryFloor();
+        drawConveyor(time);
+        drawPrinter(time);
+        drawFeedLines();
+        drawFeeder(time);
+        for (const box of boxes) drawBox(box);
+        drawScaraArm();
+        drawScanner(time);
+        drawChute(CHUTE_X + 20, CHUTE_PASS_Y, '#22c55e', 'PASS', Math.atan2(CHUTE_PASS_Y - BELT_Y, CHUTE_X - BELT_RIGHT));
+        drawChute(CHUTE_X + 20, CHUTE_REJECT_Y, '#ef4444', 'REJECT', Math.atan2(CHUTE_REJECT_Y - BELT_Y, CHUTE_X - BELT_RIGHT));
+        drawDashedConnections();
+        drawTitle();
+    }
+
+    function updateAnimStats() {
+        const c = cell || {};
+        const onBelt = el('anim-onbelt');
+        if (onBelt) onBelt.textContent = boxes.length;
+        const applied = el('anim-applied');
+        if (applied) applied.textContent = c.labelsApplied > 0 ? c.labelsApplied : 0;
+        const rejected = el('anim-rejected');
+        if (rejected) rejected.textContent = c.labelsRejected > 0 ? c.labelsRejected : 0;
+        const next = el('anim-next');
+        if (next) next.textContent = 'BC2D-' + String((c.nextCode || 0) + 1).padStart(4, '0');
+
+        const rsState = el('rs-state');
+        if (rsState) {
+            const st = (c.robot && c.robot.state) || 'idle';
+            rsState.textContent = st.toUpperCase();
+            rsState.className = (st === 'pasting' || st === 'tracking') ? 'val-green' : 'val-amber';
+        }
+        const rsLabel = el('rs-label');
+        if (rsLabel) {
+            const hold = !!(c.robot && c.robot.holdingLabel);
+            rsLabel.textContent = hold ? 'YES' : 'NO';
+            rsLabel.className = hold ? 'val-green' : 'val-gray';
+        }
+        const rsGripper = el('rs-gripper');
+        if (rsGripper) {
+            const ee = computeEndEffector();
+            rsGripper.textContent = `(${ee.x}, ${ee.y})`;
+        }
+    }
+
+    function frame(now) {
+        const dt = Math.min((now - lastTick) / 1000, 0.05);
+        lastTick = now;
+        if (cell) {
+            reconcileBoxes(cell.boxes || []);
+            advanceBoxes(dt);
+        }
+        updateScara(dt);
+        draw(now / 1000);
+        updateAnimStats();
+        requestAnimationFrame(frame);
+    }
+
+    window.setAnimCell = function (cellData) { cell = cellData; };
+    requestAnimationFrame(frame);
+})();

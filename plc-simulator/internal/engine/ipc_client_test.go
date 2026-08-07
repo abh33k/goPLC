@@ -119,12 +119,22 @@ func TestHTTPIPCRequestContracts(t *testing.T) {
 		{
 			name:     "verify label",
 			path:     "/ipc/IPCVerifyLabel",
-			wantBody: map[string]interface{}{"OPERATOR": "OPERATOR", "OBD": "OBD-001", "BCID": "BCID-001", "BC2D": "LABEL-001"},
+			wantBody: map[string]interface{}{"OPERATOR": "OPERATOR", "BC2D": "LABEL-001"},
 			response: map[string]interface{}{"success": true, "message": "label verified"},
 			call: func(c *httpIPC) IPCResult {
-				return c.VerifyLabel("OPERATOR", "OBD-001", "BCID-001", "LABEL-001")
+				return c.VerifyLabel("OPERATOR", "LABEL-001")
 			},
 			wantResult: IPCResult{Success: true, Message: "label verified"},
+		},
+		{
+			name:     "print request",
+			path:     "/ipc/IPCPrintRequest",
+			wantBody: map[string]interface{}{"OPERATOR": "OPERATOR", "FLAG": float64(1)},
+			response: map[string]interface{}{"success": true, "message": "print job sent", "seq": float64(2), "labelCode": "LABEL-002", "labelsPrinted": float64(2), "labelsTotal": float64(5), "complete": false},
+			call: func(c *httpIPC) IPCResult {
+				return c.PrintRequest("OPERATOR", 1)
+			},
+			wantResult: IPCResult{Success: true, Message: "print job sent"},
 		},
 	}
 

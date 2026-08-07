@@ -118,7 +118,7 @@ func (m *Manager) HandleCycleStart(cycleTimeMs int32) error {
 		return fmt.Errorf("M1 start cycle failed: %w", err)
 	}
 
-	if err := m.m2.StartCycle(m.m1.GetState().CycleTimeMs); err != nil {
+	if err := m.m2.StartMirrorCycle(); err != nil {
 		return fmt.Errorf("M2 start cycle failed: %w", err)
 	}
 
@@ -143,6 +143,43 @@ func (m *Manager) HandleRunNewOBD() error {
 
 	if err := m.m1.RunNewOBD(); err != nil {
 		return fmt.Errorf("M1 run new OBD failed: %w", err)
+	}
+	return nil
+}
+
+// HandleEmergencyStop halts both engines and cells atomically. EmergencyStop
+// is idempotent, so engines not mid-cycle are left untouched.
+func (m *Manager) HandleEmergencyStop() error {
+	if m.m1 == nil || m.m2 == nil {
+		return fmt.Errorf("both M1 and M2 engines must be configured")
+	}
+
+	if err := m.m1.EmergencyStop(); err != nil {
+		return fmt.Errorf("M1 emergency stop failed: %w", err)
+	}
+	if err := m.m2.EmergencyStop(); err != nil {
+		return fmt.Errorf("M2 emergency stop failed: %w", err)
+	}
+	return nil
+}
+
+// HandleResetSystem restores both engines to PREPARED after a fault. M1's
+// retained batch is re-synced to M2 so the line is ready to re-run.
+func (m *Manager) HandleResetSystem() error {
+	if m.m1 == nil || m.m2 == nil {
+		return fmt.Errorf("both M1 and M2 engines must be configured")
+	}
+
+	if err := m.m1.ResetSystem(); err != nil {
+		return fmt.Errorf("M1 reset system failed: %w", err)
+	}
+	if err := m.m2.ResetSystem(); err != nil {
+		return fmt.Errorf("M2 reset system failed: %w", err)
+	}
+
+	if m.m1.GetCurrentState() == "PREPARED" {
+		m.m2.SyncBatch(m.m1.GetState().Batch)
+		m.m2.SyncExecuteStats(0, 0, 0, 0)
 	}
 	return nil
 }

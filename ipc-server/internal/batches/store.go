@@ -29,6 +29,7 @@ type Summary struct {
 	DownloadedAt    time.Time `json:"downloaded_at"`
 	DownloadedFiles int       `json:"downloaded_files"`
 	LabelsTotal     int       `json:"labels_total"`
+	LabelsPrinted   int       `json:"labels_printed"`
 	LabelsVerified  int       `json:"labels_verified"`
 	PrintTracking   bool      `json:"print_tracking"`
 }
@@ -46,6 +47,12 @@ type verificationFile struct {
 		Verified   bool       `json:"verified"`
 		VerifiedAt *time.Time `json:"verified_at,omitempty"`
 	} `json:"labels"`
+}
+
+type printFile struct {
+	Entries []struct {
+		SEQ int `json:"seq"`
+	} `json:"entries"`
 }
 
 func WriteManifest(root string, manifest Manifest) error {
@@ -198,6 +205,16 @@ func readSummary(root, obd, bcid string) (Summary, error) {
 			verified++
 		}
 	}
+
+	printed := 0
+	printsData, err := os.ReadFile(filepath.Join(dir, bcid+".prints.json"))
+	if err == nil {
+		var prints printFile
+		if json.Unmarshal(printsData, &prints) == nil {
+			printed = len(prints.Entries)
+		}
+	}
+
 	return Summary{
 		OBD:             manifest.OBD,
 		BCID:            manifest.BCID,
@@ -207,8 +224,9 @@ func readSummary(root, obd, bcid string) (Summary, error) {
 		DownloadedAt:    manifest.DownloadedAt,
 		DownloadedFiles: len(manifest.DownloadedFiles),
 		LabelsTotal:     len(details),
+		LabelsPrinted:   printed,
 		LabelsVerified:  verified,
-		PrintTracking:   false,
+		PrintTracking:   true,
 	}, nil
 }
 

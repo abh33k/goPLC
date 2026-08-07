@@ -13,6 +13,7 @@ import (
 
 	"github.com/abheek/goPLC/ipc-server/internal/bridge"
 	"github.com/abheek/goPLC/ipc-server/internal/session"
+	"github.com/abheek/goPLC/ipc-server/internal/verification"
 	"github.com/abheek/goPLC/shared/config"
 )
 
@@ -335,6 +336,85 @@ func TestLocalHandlersAndLogout(t *testing.T) {
 	}
 	if session.Get("ALICE") != nil {
 		t.Fatal("logout did not remove session")
+	}
+}
+
+func TestPrintRequestContract(t *testing.T) {
+	remote := newFakeLoftware()
+	root := setupHandlerTest(t, remote)
+	seedSession(t, "ALICE", &session.Session{User: "ALICE", OBD: "OBD-PRINT", BCID: "BCID-PRINT", Workstation: "53"})
+	batchDir := filepath.Join(root, "OBD-PRINT", "BCID-PRINT")
+	if err := os.MkdirAll(batchDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(batchDir, "BCID-PRINT.lbl"), []byte("CODE-1\nCODE-2\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(batchDir, "label-1.prn"), []byte("^XA^XZ"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	status, response := requestJSON(t, PrintRequest, map[string]interface{}{"OPERATOR": "alice", "FLAG": 1})
+	if status.Code != http.StatusOK || response["success"] != true {
+		t.Fatalf("first print: status=%d response=%#v", status.Code, response)
+	}
+	if response["seq"] != float64(1) || response["labelCode"] != "CODE-1" || response["labelsPrinted"] != float64(1) || response["labelsTotal"] != float64(2) || response["complete"] != false {
+		t.Fatalf("unexpected first print response: %#v", response)
+	}
+
+	status, response = requestJSON(t, PrintRequest, map[string]interface{}{"OPERATOR": "alice", "FLAG": 0})
+	if response["seq"] != float64(1) || response["complete"] != false {
+		t.Fatalf("reprint should keep seq 1: %#v", response)
+	}
+
+	counts, err := verification.New(root).GetPrintCounts("BCID-PRINT")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(counts) != 1 || counts[0].SEQ != 1 || counts[0].Prints != 2 {
+		t.Fatalf("unexpected print counts: %#v", counts)
+	}
+
+	status, response = requestJSON(t, PrintRequest, map[string]interface{}{"OPERATOR": "alice", "FLAG": 1})
+	if response["seq"] != float64(2) || response["labelCode"] != "CODE-2" || response["complete"] != true {
+		t.Fatalf("advance should print seq 2 and complete: %#v", response)
+	}
+
+	status, response = requestJSON(t, PrintRequest, map[string]interface{}{"OPERATOR": "alice", "FLAG": 1})
+	if response["success"] != true || response["complete"] != true || response["labelsPrinted"] != float64(2) {
+		t.Fatalf("post-complete request should stay complete: %#v", response)
+	}
+}
+
+func TestPrintRequestValidation(t *testing.T) {
+	remote := newFakeLoftware()
+	root := setupHandlerTest(t, remote)
+	seedSession(t, "ALICE", &session.Session{User: "ALICE", OBD: "OBD-PRINT", BCID: "BCID-PRINT", Workstation: "53"})
+	batchDir := filepath.Join(root, "OBD-PRINT", "BCID-PRINT")
+	if err := os.MkdirAll(batchDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(batchDir, "BCID-PRINT.lbl"), []byte("CODE-1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name   string
+		body   map[string]interface{}
+		status int
+	}{
+		{name: "missing operator", body: map[string]interface{}{"FLAG": 1}, status: http.StatusBadRequest},
+		{name: "no session", body: map[string]interface{}{"OPERATOR": "UNKNOWN", "FLAG": 1}, status: http.StatusUnauthorized},
+		{name: "bad flag", body: map[string]interface{}{"OPERATOR": "alice", "FLAG": "x"}, status: http.StatusBadRequest},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			status, _ := requestJSON(t, PrintRequest, test.body)
+			if status.Code != test.status {
+				t.Fatalf("status = %d, want %d", status.Code, test.status)
+			}
+		})
 	}
 }
 

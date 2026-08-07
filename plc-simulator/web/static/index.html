@@ -39,12 +39,35 @@
             line-height: 1.5;
         }
         .container { max-width: 1400px; margin: 0 auto; padding: 24px 16px; }
-        .main-layout { display: grid; grid-template-columns: 70% 30%; gap: 16px; min-height: calc(100vh - 120px); }
-        .plc-screens { display: flex; flex-direction: column; gap: 16px; overflow-y: auto; }
+        .main-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; min-height: calc(100vh - 120px); }
+        .plc-screens { display: flex; flex-direction: column; overflow-y: auto; }
+        .plc-screens .plc-panels { transform: scale(0.8); transform-origin: top left; margin-bottom: 0; }
         .animation-panel { display: flex; flex-direction: column; gap: 12px; background: var(--surface-soft); border: 1px solid var(--hairline); border-radius: 0; padding: 12px; overflow-y: auto; }
-        .animation-canvas-wrap { flex: 1; min-height: 500px; position: relative; }
-        .animation-canvas { width: 100%; height: 100%; display: block; border: 1px solid var(--hairline); background: #111827; }
-        .animation-status { background: var(--canvas); border: 1px solid var(--hairline); border-radius: 0; padding: 12px; font-family: var(--mono); font-size: 14px; }
+        .animation-panel h2 {
+            color: var(--ink);
+            font-size: 14px;
+            font-weight: 700;
+            margin-bottom: 4px;
+            border-bottom: 1px solid var(--hairline);
+            padding-bottom: 8px;
+            letter-spacing: 0;
+        }
+        .animation-canvas-wrap { flex: 1; min-height: 500px; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #111827; border: 1px solid var(--hairline); }
+        .animation-canvas { width: auto; height: auto; max-width: 100%; max-height: 100%; aspect-ratio: 800 / 600; display: block; }
+        .animation-status { background: var(--canvas); border: 1px solid var(--hairline); border-radius: 0; padding: 12px; }
+        .animation-status .cell-grid { grid-template-columns: repeat(4, 1fr); }
+        #robot-status {
+            position: absolute; left: 31.25%; top: 66%; transform: translateX(-50%);
+            background: rgba(17, 24, 39, 0.8); backdrop-filter: blur(4px);
+            border-radius: 8px; padding: 8px 12px; border: 1px solid #374151;
+            font-family: var(--mono); font-size: 11px; color: #fff;
+        }
+        #robot-status div { margin-bottom: 2px; }
+        #robot-status .label { color: #9ca3af; }
+        #robot-status .val-amber { color: #fbbf24; font-weight: bold; text-transform: uppercase; }
+        #robot-status .val-green { color: #4ade80; }
+        #robot-status .val-gray { color: #6b7280; }
+        #robot-status .val-cyan { color: #22d3ee; }
         header {
             background: var(--canvas);
             border-bottom: 1px solid var(--hairline);
@@ -90,12 +113,16 @@
         .estop-control.estop-active { background: var(--danger); color: var(--on-dark); }
         .system-status { min-height: 18px; color: var(--mute); font-size: 11px; text-align: right; }
 
-        .plc-panels { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
+        .plc-panels { display: flex; gap: 12px; justify-content: flex-start; margin-bottom: 24px; }
         .plc-panel {
             background: var(--surface-soft);
             border: 1px solid var(--hairline);
             border-radius: 0;
             padding: 16px;
+            width: 320px;
+            height: 640px;
+            display: flex;
+            flex-direction: column;
         }
         .plc-panel h2 {
             color: var(--ink);
@@ -126,6 +153,8 @@
             padding: 12px;
             margin-bottom: 8px;
             min-height: 60px;
+            flex: 1 1 auto;
+            overflow-y: auto;
         }
         .panel-main h3 { color: var(--ink); margin-bottom: 12px; font-size: 16px; font-weight: 700; }
         .panel-main p { color: var(--body); margin-bottom: 8px; }
@@ -228,23 +257,9 @@
         .btn-logout:disabled { background: var(--surface-card); color: var(--ash); border-color: var(--hairline); cursor: not-allowed; }
         .btn-row { display: flex; gap: 8px; }
         .btn-row .btn { flex: 1; }
+        .btn-stack { display: flex; flex-direction: column; gap: 8px; }
+        .btn-stack .btn { width: 100%; }
         .btn-logout:hover:not(:disabled) { background: var(--danger); color: var(--on-dark); }
-
-        .cycle-timer { text-align: center; padding: 12px; background: var(--surface-soft); border: 1px solid var(--hairline); border-radius: 4px; margin-top: 12px; }
-        .timer-value { font-size: 24px; font-family: var(--mono); color: var(--accent); line-height: 1.5; }
-        .timer-label { font-size: 14px; color: var(--mute); margin-top: 4px; }
-        .progress-bar { width: 100%; height: 20px; background: var(--surface-card); border: 1px solid var(--hairline); border-radius: 4px; overflow: hidden; margin-top: 8px; }
-        .progress-fill {
-            height: 100%;
-            background: var(--accent);
-            transition: width 0.3s ease;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 12px;
-            font-weight: 700;
-            color: var(--on-dark);
-        }
 
         .station-selector { display: flex; gap: 8px; margin-top: 8px; }
         .form-group .station-selector { flex: 1; margin-top: 0; }
@@ -275,10 +290,33 @@
         .station-btn.active .station-num { color: var(--on-dark); }
         .station-btn.active .station-text { color: var(--on-dark-mute); }
 
+        .cell-strip { margin-top: 12px; border-top: 1px solid var(--hairline); padding-top: 12px; }
+        .cell-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 12px; }
+        .cell-list { margin-top: 12px; border-top: 1px solid var(--hairline); }
+        .cell-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--hairline); background: var(--surface-soft); }
+        .cell-row:last-child { border-bottom: none; }
+        .cell-device { border: 1px solid var(--hairline); padding: 6px 8px; text-align: center; background: var(--surface-soft); }
+        .cell-label { display: block; font-size: 11px; color: var(--mute); }
+        .cell-value { display: block; font-size: 16px; font-weight: 700; color: var(--ink); }
+        .cell-value.ok { color: var(--success); }
+        .fault-banner {
+            border: 1px solid var(--danger);
+            background: #fff1f0;
+            color: var(--danger);
+            padding: 8px 12px;
+            margin-top: 12px;
+            font-size: 14px;
+            line-height: 1.6;
+        }
+        .fault-banner .btn { margin-top: 8px; }
+        .batch-summary { margin: 8px 0; font-size: 14px; color: var(--body); }
+        .batch-summary .var-row { border-bottom-color: var(--hairline); }
+
         .hidden { display: none; }
 
         @media (max-width: 768px) {
-            .plc-panels { grid-template-columns: 1fr; }
+            .plc-panels { flex-direction: column; }
+            .plc-panel { width: 100%; }
             .container { padding: 16px 8px; }
             .main-layout { display: block; }
             .animation-panel { margin-top: 16px; }
@@ -311,28 +349,52 @@
             </div>
         </header>
 
-        <div class="plc-panels">
-            <div class="plc-panel" id="m1-panel">
-                <h2>[M1] Print &amp; Apply</h2>
-                <div class="panel-user" id="m1-user"></div>
-                <div class="panel-main" id="m1-main"></div>
-                <div class="panel-message" id="m1-message"></div>
-                <div class="panel-vars" id="m1-vars"></div>
-                <div class="panel-state" id="m1-state"></div>
+        <div class="main-layout">
+            <div class="plc-screens">
+                <div class="plc-panels">
+                    <div class="plc-panel" id="m1-panel">
+                        <h2>[M1] Print &amp; Apply</h2>
+                        <div class="panel-user" id="m1-user"></div>
+                        <div class="panel-main" id="m1-main"></div>
+                        <div class="panel-message" id="m1-message"></div>
+                        <div class="panel-vars" id="m1-vars"></div>
+                        <div class="panel-state" id="m1-state"></div>
+                    </div>
+
+                    <div class="plc-panel" id="m2-panel">
+                        <h2>[M2] Verification</h2>
+                        <div class="panel-user" id="m2-user"></div>
+                        <div class="panel-main" id="m2-main"></div>
+                        <div class="panel-message" id="m2-message"></div>
+                        <div class="panel-vars" id="m2-vars"></div>
+                        <div class="panel-state" id="m2-state"></div>
+                    </div>
+                </div>
             </div>
 
-            <div class="plc-panel" id="m2-panel">
-                <h2>[M2] Verification</h2>
-                <div class="panel-user" id="m2-user"></div>
-                <div class="panel-main" id="m2-main"></div>
-                <div class="panel-message" id="m2-message"></div>
-                <div class="panel-vars" id="m2-vars"></div>
-                <div class="panel-state" id="m2-state"></div>
+            <div class="animation-panel">
+                <h2>[CELL] Live Animation</h2>
+                <div class="animation-canvas-wrap">
+                    <canvas class="animation-canvas" id="simCanvas" width="800" height="600"></canvas>
+                    <div id="robot-status">
+                        <div><span class="label">STATE: </span><span class="val-amber" id="rs-state">IDLE</span></div>
+                        <div><span class="label">LABEL: </span><span id="rs-label" class="val-gray">NO</span></div>
+                        <div><span class="label">GRIPPER: </span><span class="val-cyan" id="rs-gripper">(--, --)</span></div>
+                    </div>
+                </div>
+                <div class="animation-status">
+                    <div class="cell-grid">
+                        <div class="cell-device"><span class="cell-label">ON BELT</span><span class="cell-value" id="anim-onbelt">0</span></div>
+                        <div class="cell-device"><span class="cell-label">APPLIED</span><span class="cell-value ok" id="anim-applied">0</span></div>
+                        <div class="cell-device"><span class="cell-label">REJECTED</span><span class="cell-value" id="anim-rejected">0</span></div>
+                        <div class="cell-device"><span class="cell-label">NEXT CODE</span><span class="cell-value" id="anim-next">BC2D-0001</span></div>
+                    </div>
+                </div>
             </div>
         </div>
 
     </div>
 
-    <script src="/static/js/app.js?v=15"></script>
+    <script src="/static/js/app.js?v=20"></script>
 </body>
 </html>

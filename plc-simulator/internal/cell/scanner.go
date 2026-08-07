@@ -1,0 +1,21 @@
+package cell
+
+import "math/rand"
+
+// Scanner reads the code on a box at the scanner station. A blank code
+// (paste failure) is always undecodable; otherwise decoding succeeds unless
+// the configured fail rate is hit.
+type Scanner struct {
+	failRate float64
+}
+
+func (s *Scanner) reset(cfg Config) {
+	s.failRate = cfg.ScanFailRate
+}
+
+func (s *Scanner) decode(code string, rng *rand.Rand) bool {
+	if code == "" {
+		return false
+	}
+	return rng.Float64() >= s.failRate
+}

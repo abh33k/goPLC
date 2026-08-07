@@ -14,6 +14,7 @@ const (
 	PREPARED         State = 5
 	RUNNING          State = 6
 	CYCLE_COMPLETED  State = 7
+	FAULTED          State = 8
 )
 
 var StateNames = map[State]string{
@@ -25,6 +26,7 @@ var StateNames = map[State]string{
 	PREPARED:         "PREPARED",
 	RUNNING:          "RUNNING",
 	CYCLE_COMPLETED:  "CYCLE_COMPLETED",
+	FAULTED:          "FAULTED",
 }
 
 func (s State) String() string {
@@ -50,6 +52,8 @@ const (
 	EventLogout                Event = 9
 	EventClearLine             Event = 10
 	EventAcknowledgeCompletion Event = 11
+	EventEmergencyStop         Event = 12
+	EventResetSystem           Event = 13
 )
 
 var EventNames = map[Event]string{
@@ -65,6 +69,8 @@ var EventNames = map[Event]string{
 	EventLogout:                "Logout",
 	EventClearLine:             "ClearLine",
 	EventAcknowledgeCompletion: "AcknowledgeCompletion",
+	EventEmergencyStop:         "EmergencyStop",
+	EventResetSystem:           "ResetSystem",
 }
 
 func (e Event) String() string {
@@ -92,6 +98,8 @@ type Batch struct {
 	Quantity      int32  `json:"quantity"`
 	BCID          string `json:"bcid"`
 	ClearID       string `json:"clearID"`
+	LabelsPrinted int32  `json:"labelsPrinted"`
+	LabelsTotal   int32  `json:"labelsTotal"`
 }
 
 // PLCState represents the complete state of a PLC
@@ -148,6 +156,8 @@ func (s *PLCState) GetSnapshot() map[string]interface{} {
 		"quantity":          s.Batch.Quantity,
 		"bcid":              s.Batch.BCID,
 		"clearID":           s.Batch.ClearID,
+		"labelsPrinted":     s.Batch.LabelsPrinted,
+		"labelsTotal":       s.Batch.LabelsTotal,
 		"quantityCompleted": s.QuantityCompleted,
 		"prepared":          s.Prepared,
 		"running":           s.Running,

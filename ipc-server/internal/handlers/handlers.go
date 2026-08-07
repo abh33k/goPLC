@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -464,6 +465,9 @@ func PreparePrint(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, http.StatusInternalServerError, map[string]interface{}{"success": false, "message": fmt.Sprintf("label verification data failed: %v", verifyErr)})
 				return
 			}
+			if resetErr := verification.New(bridge.LabelRoot()).ResetPrintTracking(updated.OBD, updated.BCID); resetErr != nil {
+				logx.Warnf("PreparePrint: reset print tracking error: %v", resetErr)
+			}
 			session.Set(operator, &updated)
 			logx.Infof("PreparePrint: downloaded %d files to %s", len(manifest.Files), manifest.Directory)
 			logx.Infof("PreparePrint: session updated WKST=%s OBD=%s BCID=%s MAT=%s LOT=%s QTY=%s for operator=%s",
@@ -554,30 +558,125 @@ func VerifyLabel(w http.ResponseWriter, r *http.Request) {
 		errResp(w, http.StatusUnauthorized, "session not found, please login first")
 		return
 	}
-
-	updated := *sess
-	if obd := asString(payload, "OBD", "obd"); obd != "" {
-		updated.OBD = obd
-	}
-	if bcid := asString(payload, "BCID", "bcid"); bcid != "" {
-		updated.BCID = bcid
-	}
-	if updated.OBD == "" || updated.BCID == "" {
+	if sess.OBD == "" || sess.BCID == "" {
 		errResp(w, http.StatusBadRequest, "no active print batch found")
 		return
 	}
+
 	bc2d := asString(payload, "BC2D", "bc2d")
 	if bc2d == "" {
-		errResp(w, http.StatusBadRequest, "BC2D field is required")
+		writeJSON(w, http.StatusOK, map[string]interface{}{"success": false, "message": "no label code read"})
 		return
 	}
-	if err := verification.New(bridge.LabelRoot()).Verify(updated.BCID, updated.OBD, bc2d); err != nil {
+	if err := verification.New(bridge.LabelRoot()).Verify(sess.BCID, sess.OBD, bc2d); err != nil {
 		writeJSON(w, http.StatusOK, map[string]interface{}{"success": false, "message": err.Error()})
 		return
 	}
-	session.Set(operator, &updated)
-	logx.Infof("VerifyLabel: BC2D=%s verified for BCID=%s", bc2d, updated.BCID)
+	logx.Infof("VerifyLabel: BC2D=%s verified for BCID=%s", bc2d, sess.BCID)
 	writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "message": "label verified"})
+}
+
+func PrintRequest(w http.ResponseWriter, r *http.Request) {
+	payload := readPayload(w, r)
+	if payload == nil {
+		return
+	}
+
+	operator := getOperator(payload)
+	if operator == "" {
+		errResp(w, http.StatusBadRequest, "OPERATOR field is required")
+		return
+	}
+
+	sess := session.Get(operator)
+	if sess == nil {
+		logx.Errorf("PrintRequest: session not found for operator=%q", operator)
+		errResp(w, http.StatusUnauthorized, "session not found, please login first")
+		return
+	}
+	if sess.OBD == "" || sess.BCID == "" {
+		errResp(w, http.StatusBadRequest, "no active print batch found, run PreparePrint first")
+		return
+	}
+	if bcid := asString(payload, "BCID", "bcid"); bcid != "" && bcid != sess.BCID {
+		errResp(w, http.StatusConflict, "session/batch mismatch")
+		return
+	}
+
+	flag := 0
+	if raw := asString(payload, "FLAG", "flag"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil {
+			errResp(w, http.StatusBadRequest, "FLAG must be an integer")
+			return
+		}
+		flag = parsed
+	}
+
+	root := bridge.LabelRoot()
+	lblPath := filepath.Join(root, sess.OBD, sess.BCID, sess.BCID+".lbl")
+	codes, err := verification.ParseLBL(lblPath)
+	if err != nil {
+		errResp(w, http.StatusNotFound, "label code file not found")
+		return
+	}
+	labelsTotal := len(codes)
+	if labelsTotal == 0 {
+		errResp(w, http.StatusInternalServerError, "no label codes found for batch")
+		return
+	}
+
+	store := verification.New(root)
+	seq := store.CurrentSeq(sess.BCID)
+	if flag >= 1 {
+		seq++
+	}
+	if seq < 1 {
+		seq = 1
+	}
+
+	if seq > labelsTotal {
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"success":       true,
+			"message":       "batch already complete",
+			"seq":           labelsTotal,
+			"labelCode":     "",
+			"labelsPrinted": labelsTotal,
+			"labelsTotal":   labelsTotal,
+			"complete":      true,
+		})
+		return
+	}
+
+	labelCode := codes[seq-1]
+	labelPath := filepath.Join(root, sess.OBD, sess.BCID, fmt.Sprintf("label-%d.prn", seq))
+	if content, readErr := os.ReadFile(labelPath); readErr == nil {
+		printerAddr := bridge.PrinterAddress(sess.Workstation)
+		if printerAddr != "" {
+			if pErr := printer.SendToPrinter(printerAddr, content); pErr != nil {
+				logx.Errorf("PrintRequest: print error: %v", pErr)
+			}
+		} else {
+			logx.Warnf("PrintRequest: no printer configured for workstation %q", sess.Workstation)
+		}
+	} else {
+		logx.Warnf("PrintRequest: label file %s not found (simulated print)", labelPath)
+	}
+
+	if err := store.TrackPrint(sess.BCID, sess.OBD, sess.Workstation, seq); err != nil {
+		logx.Warnf("PrintRequest: failed to track print: %v", err)
+	}
+	logx.Infof("PrintRequest: BCID=%s OBD=%s seq=%d/%d labelCode=%s operator=%s", sess.BCID, sess.OBD, seq, labelsTotal, labelCode, operator)
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"success":       true,
+		"message":       fmt.Sprintf("print job sent to WS %s", sess.Workstation),
+		"seq":           seq,
+		"labelCode":     labelCode,
+		"labelsPrinted": seq,
+		"labelsTotal":   labelsTotal,
+		"complete":      seq >= labelsTotal,
+	})
 }
 
 // --- helpers that touch bridge/config ---

@@ -2,50 +2,115 @@ package engine
 
 import (
 	"os"
+	"sync"
 	"testing"
 )
 
 // simIPC is the Phase 1 simulated IPC behavior, used by the test suite so
-// engine tests run without a live ipc-server.
-type simIPC struct{}
+// engine tests run without a live ipc-server. It tracks print sequences per
+// operator so the Execute controller sees realistic seq/complete responses.
+type simIPC struct {
+	mu    sync.Mutex
+	seq   map[string]int
+	total map[string]int
+	flags map[string][]int
+}
 
-func (simIPC) Login(username, password string) IPCResult {
+var sim = &simIPC{}
+
+// reset clears per-operator print state between tests.
+func (s *simIPC) reset() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seq = map[string]int{}
+	s.total = map[string]int{}
+	s.flags = map[string][]int{}
+}
+
+func (s *simIPC) setTotal(operator string, total int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.total[operator] = total
+}
+
+// flagsFor returns the FLAG values posted for the operator's print requests.
+func (s *simIPC) flagsFor(operator string) []int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	result := make([]int, len(s.flags[operator]))
+	copy(result, s.flags[operator])
+	return result
+}
+
+func (s *simIPC) Login(username, password string) IPCResult {
 	return IPCResult{Success: true, Message: "login ok"}
 }
 
-func (simIPC) Logout(username string) IPCResult {
+func (s *simIPC) Logout(username string) IPCResult {
 	return IPCResult{Success: true, Message: "logout ok"}
 }
 
-func (simIPC) SelectOBD(operator, obd, workstation string) IPCResult {
+func (s *simIPC) SelectOBD(operator, obd, workstation string) IPCResult {
 	return IPCResult{Success: true, Message: "obd selected"}
 }
 
-func (simIPC) PrintSample(operator, obd, workstation string) IPCResult {
+func (s *simIPC) PrintSample(operator, obd, workstation string) IPCResult {
 	return IPCResult{Success: true, Message: "sample printed"}
 }
 
-func (simIPC) ConfirmSample(operator, obd, workstation string) IPCResult {
+func (s *simIPC) ConfirmSample(operator, obd, workstation string) IPCResult {
 	return IPCResult{Success: true, Message: "sample confirmed"}
 }
 
-func (simIPC) LineClear(operator, obd, workstation string) IPCResult {
+func (s *simIPC) LineClear(operator, obd, workstation string) IPCResult {
 	return IPCResult{Success: true, Message: "line cleared", Data: map[string]interface{}{"clear_id": "SIM-CLEAR"}}
 }
 
-func (simIPC) PreparePrint(operator, obd, workstation, mat, lot string, quantity int32) IPCResult {
+func (s *simIPC) PreparePrint(operator, obd, workstation, mat, lot string, quantity int32) IPCResult {
 	return IPCResult{Success: true, Message: "print prepared", Data: map[string]interface{}{"bcid": "SIM-BCID"}}
 }
 
-func (simIPC) PrepareVerify(operator, obd, bcid, mat, lot string) IPCResult {
+func (s *simIPC) PrepareVerify(operator, obd, bcid, mat, lot string) IPCResult {
 	return IPCResult{Success: true, Message: "verify prepared"}
 }
 
-func (simIPC) VerifyLabel(operator, obd, bcid, bc2d string) IPCResult {
+func (s *simIPC) VerifyLabel(operator, bc2d string) IPCResult {
+	if bc2d == "" {
+		return IPCResult{Success: false, Message: "no label code read"}
+	}
 	return IPCResult{Success: true, Message: "label verified"}
 }
 
+func (s *simIPC) PrintRequest(operator string, flag int) IPCResult {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.seq == nil {
+		s.seq = map[string]int{}
+		s.total = map[string]int{}
+		s.flags = map[string][]int{}
+	}
+	seq := s.seq[operator]
+	if flag >= 1 {
+		seq++
+	}
+	total := s.total[operator]
+	if total == 0 {
+		total = 2
+	}
+	s.seq[operator] = seq
+	s.flags[operator] = append(s.flags[operator], flag)
+
+	return IPCResult{Success: true, Message: "print requested", Data: map[string]interface{}{
+		"seq":           seq,
+		"labelCode":     "SIM-LABEL",
+		"labelsPrinted": seq,
+		"labelsTotal":   total,
+		"complete":      seq >= total,
+	}}
+}
+
 func TestMain(m *testing.M) {
-	ipc = simIPC{}
+	ipc = sim
 	os.Exit(m.Run())
 }

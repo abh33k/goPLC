@@ -15,5 +15,7 @@ done
 echo "Building server..."
 GOTOOLCHAIN=local go build -o bin/server ./plc-simulator/cmd/server
 
+clear
+
 echo "Starting server..."
 exec ./bin/server "$@"

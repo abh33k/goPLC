@@ -189,7 +189,7 @@ func (s *Server) getStateUpdate() BroadcastMessage {
 			Success: true,
 			PLC:     "PLC1",
 			State:   m1.GetCurrentState(),
-			Data:    m1.GetState().GetSnapshot(),
+			Data:    m1.GetSnapshot(),
 		}
 	}
 
@@ -198,7 +198,7 @@ func (s *Server) getStateUpdate() BroadcastMessage {
 			Success: true,
 			PLC:     "PLC2",
 			State:   m2.GetCurrentState(),
-			Data:    m2.GetState().GetSnapshot(),
+			Data:    m2.GetSnapshot(),
 		}
 	}
 
@@ -206,6 +206,20 @@ func (s *Server) getStateUpdate() BroadcastMessage {
 }
 
 func (s *Server) processAction(msg HMIMessage) PLCResponse {
+	// System-wide actions are handled before the per-engine lookup.
+	switch msg.Action {
+	case "estop":
+		if err := s.mgr.HandleEmergencyStop(); err != nil {
+			return PLCResponse{Success: false, PLC: msg.PLC, Error: err.Error()}
+		}
+		return PLCResponse{Success: true, PLC: msg.PLC, State: s.stateFor(msg.PLC)}
+	case "resetSystem":
+		if err := s.mgr.HandleResetSystem(); err != nil {
+			return PLCResponse{Success: false, PLC: msg.PLC, Error: err.Error()}
+		}
+		return PLCResponse{Success: true, PLC: msg.PLC, State: s.stateFor(msg.PLC)}
+	}
+
 	eng := s.mgr.GetEngine(msg.PLC)
 	if eng == nil {
 		return PLCResponse{
@@ -240,6 +254,12 @@ func (s *Server) processAction(msg HMIMessage) PLCResponse {
 
 	case "acknowledgeCompletion":
 		err = eng.AcknowledgeCompletion()
+
+	case "feedBox":
+		err = eng.FeedBox()
+
+	case "resetError":
+		err = eng.ResetError()
 
 	case "preparePrint":
 		mat, _ := msg.Data["mat"].(string)
@@ -311,6 +331,15 @@ func (s *Server) processAction(msg HMIMessage) PLCResponse {
 		PLC:     msg.PLC,
 		State:   state,
 	}
+}
+
+// stateFor returns the current state name of the given PLC, or "" when unknown.
+func (s *Server) stateFor(plcID string) string {
+	eng := s.mgr.GetEngine(plcID)
+	if eng == nil {
+		return ""
+	}
+	return eng.GetCurrentState()
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {

@@ -17,8 +17,8 @@ type IPCResult struct {
 	Data    map[string]interface{}
 }
 
-// ipcProvider is satisfied by both the real HTTP client and the test fake.
-type ipcProvider interface {
+// IPCProvider is satisfied by both the real HTTP client and test fakes.
+type IPCProvider interface {
 	Login(username, password string) IPCResult
 	Logout(username string) IPCResult
 	SelectOBD(operator, obd, workstation string) IPCResult
@@ -27,10 +27,20 @@ type ipcProvider interface {
 	LineClear(operator, obd, workstation string) IPCResult
 	PreparePrint(operator, obd, workstation, mat, lot string, quantity int32) IPCResult
 	PrepareVerify(operator, obd, bcid, mat, lot string) IPCResult
-	VerifyLabel(operator, obd, bcid, bc2d string) IPCResult
+	VerifyLabel(operator, bc2d string) IPCResult
+	PrintRequest(operator string, flag int) IPCResult
 }
 
-var ipc ipcProvider = &httpIPC{}
+var ipc IPCProvider = &httpIPC{}
+
+// SetIPCForTesting swaps the IPC provider used by all engines and returns the
+// previous one so callers can restore it. It exists so integration tests (for
+// example manager-level flows) can drive engines without a live ipc-server.
+func SetIPCForTesting(p IPCProvider) IPCProvider {
+	previous := ipc
+	ipc = p
+	return previous
+}
 
 func ipcBaseURL() string {
 	if v := os.Getenv("IPC_BASE_URL"); v != "" {
@@ -132,8 +142,12 @@ func (c *httpIPC) PrepareVerify(operator, obd, bcid, mat, lot string) IPCResult 
 	return c.call("/ipc/IPCPrepareVerify", payload)
 }
 
-func (c *httpIPC) VerifyLabel(operator, obd, bcid, bc2d string) IPCResult {
-	return c.call("/ipc/IPCVerifyLabel", map[string]interface{}{"OPERATOR": operator, "OBD": obd, "BCID": bcid, "BC2D": bc2d})
+func (c *httpIPC) VerifyLabel(operator, bc2d string) IPCResult {
+	return c.call("/ipc/IPCVerifyLabel", map[string]interface{}{"OPERATOR": operator, "BC2D": bc2d})
+}
+
+func (c *httpIPC) PrintRequest(operator string, flag int) IPCResult {
+	return c.call("/ipc/IPCPrintRequest", map[string]interface{}{"OPERATOR": operator, "FLAG": flag})
 }
 
 // --- Engine wrappers (replaced ipc_sim.go) ---
@@ -173,11 +187,12 @@ func (e *Engine) IPCPrepareVerify(obd string) bool {
 	return ipc.PrepareVerify(e.operatorName(), obd, batch.BCID, batch.Mat, batch.Lot).Success
 }
 
-func (e *Engine) IPCVerifyLabel(obd, bc2d string) bool {
-	e.mu.RLock()
-	bcid := e.state.Batch.BCID
-	e.mu.RUnlock()
-	return ipc.VerifyLabel(e.operatorName(), obd, bcid, bc2d).Success
+func (e *Engine) IPCVerifyLabel(bc2d string) bool {
+	return ipc.VerifyLabel(e.operatorName(), bc2d).Success
+}
+
+func (e *Engine) IPCPrintRequest(flag int) IPCResult {
+	return ipc.PrintRequest(e.operatorName(), flag)
 }
 
 func (e *Engine) operatorName() string {

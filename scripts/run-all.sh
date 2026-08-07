@@ -16,6 +16,8 @@ trap cleanup SIGINT SIGTERM
 echo "Building server..."
 GOTOOLCHAIN=local go build -o bin/server ./plc-simulator/cmd/server
 
+clear
+
 echo "Starting server..."
 ./bin/server &
 SERVER_PID=$!
