@@ -14,6 +14,18 @@ import (
 	"github.com/abheek/goPLC/shared/types"
 )
 
+// FaultOverrides allows the engine to inject device-level faults that the
+// cell simulation honors during Advance. Zero value = no overrides.
+type FaultOverrides struct {
+	PrinterFault   bool // printer stays in fault, never prints
+	PrinterNoLabel bool // printer stuck in plate_empty after pick
+	RobotFault     bool // robot stays idle
+	RobotPickFail  bool // every pick attempt fails
+	RobotPasteFail bool // every paste attempt fails
+	ScannerFault   bool // decode always returns false
+	ScannerNoRead  bool // readOK forced false
+}
+
 // Cell is the container for all cell devices. It owns no goroutine: the
 // caller invokes Advance on each scan tick.
 type Cell struct {
@@ -37,6 +49,8 @@ type Cell struct {
 	labelsScanned    int
 	labelsPassed     int
 	labelsRejected   int
+
+	overrides FaultOverrides
 }
 
 // New creates a Cell operating on the given DigitalIO array (nil allocates
@@ -115,9 +129,9 @@ func (c *Cell) Advance(dt time.Duration) []ScanEvent {
 	ev := c.robot.advance(dtMs,
 		c.io.Outputs[types.OutRobotPickRequest],
 		c.io.Outputs[types.OutRobotPasteRequest],
-		labelReady, boxID, c.rng)
+		labelReady, boxID, c.rng, c.overrides)
 
-	c.printer.advance(dtMs, c.io.Outputs[types.OutPrinterDispense], ev.pickTaken)
+	c.printer.advance(dtMs, c.io.Outputs[types.OutPrinterDispense], ev.pickTaken, c.overrides)
 	if ev.pickTaken {
 		// Bind the IPC code to the physical label at pick time. A later print
 		// response may prepare the next label while this one is being applied.
@@ -141,6 +155,8 @@ func (c *Cell) Advance(dt time.Duration) []ScanEvent {
 		c.setPulse(types.InRobotPickComplete)
 	}
 	if ev.pickFailed {
+		c.printer.state = PrinterPlateEmpty
+		c.printer.elapsedMs = 0
 		c.setPulse(types.InRobotPickFailed)
 	}
 	if ev.pasteComplete {
@@ -177,6 +193,69 @@ func (c *Cell) SetVerification(boxID int, passed bool) bool {
 		return true
 	}
 	return false
+}
+
+// ApplyFaultOverrides sets the fault overrides for a given device and code.
+func (c *Cell) ApplyFaultOverrides(deviceID types.DeviceID, code types.FaultCode) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch deviceID {
+	case types.DevicePrinter51, types.DevicePrinter52:
+		c.overrides.PrinterFault = false
+		c.overrides.PrinterNoLabel = false
+		switch code {
+		case "F001", "F002", "F003":
+			c.overrides.PrinterFault = true
+		case "F004":
+			c.overrides.PrinterNoLabel = true
+		}
+	case types.DeviceRobot:
+		c.overrides.RobotFault = false
+		c.overrides.RobotPickFail = false
+		c.overrides.RobotPasteFail = false
+		switch code {
+		case "F101":
+			c.overrides.RobotFault = true
+		case "F102":
+			c.overrides.RobotPickFail = true
+		case "F103":
+			c.overrides.RobotPasteFail = true
+		}
+	case types.DeviceM2Scanner:
+		c.overrides.ScannerFault = false
+		c.overrides.ScannerNoRead = false
+		switch code {
+		case "F201":
+			c.overrides.ScannerFault = true
+		case "F202":
+			c.overrides.ScannerNoRead = true
+		}
+	}
+}
+
+// ClearFaultOverrides clears all overrides for the given device.
+func (c *Cell) ClearFaultOverrides(deviceID types.DeviceID) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch deviceID {
+	case types.DevicePrinter51, types.DevicePrinter52:
+		c.overrides.PrinterFault = false
+		c.overrides.PrinterNoLabel = false
+	case types.DeviceRobot:
+		c.overrides.RobotFault = false
+		c.overrides.RobotPickFail = false
+		c.overrides.RobotPasteFail = false
+	case types.DeviceM2Scanner:
+		c.overrides.ScannerFault = false
+		c.overrides.ScannerNoRead = false
+	}
+}
+
+// ClearAllFaultOverrides clears all device fault overrides.
+func (c *Cell) ClearAllFaultOverrides() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.overrides = FaultOverrides{}
 }
 
 // SetPendingLabelCode supplies the exact code returned by IPCPrintRequest for
@@ -373,7 +452,7 @@ func (c *Cell) advanceScanner() *ScanEvent {
 		return nil
 	}
 	b.Scanned = true
-	b.DecodeOK = c.scanner.decode(b.Code, c.rng)
+	b.DecodeOK = c.scanner.decode(b.Code, c.rng, c.overrides)
 	c.lastScannedCode = b.Code
 	c.labelsScanned++
 	return &ScanEvent{BoxID: b.ID, BC2D: b.Code, ReadOK: b.DecodeOK}

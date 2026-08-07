@@ -34,15 +34,18 @@ func (p *Printer) reset(cfg Config) {
 
 // advance steps the printer by dtMs. pickTaken is true when the robot took the
 // dispensed label this tick, moving the printer from ready to plate_empty.
-func (p *Printer) advance(dtMs int, dispense bool, pickTaken bool) {
+func (p *Printer) advance(dtMs int, dispense bool, pickTaken bool, overrides FaultOverrides) {
 	started := dispense && !p.prevDispense
 	p.prevDispense = dispense
 
-	if p.fault {
+	if p.fault || overrides.PrinterFault {
 		return
 	}
 
 	if started {
+		if overrides.PrinterNoLabel && p.state == PrinterPlateEmpty {
+			return
+		}
 		if p.state == PrinterIdle || p.state == PrinterPlateEmpty {
 			p.state = PrinterPrinting
 			p.elapsedMs = 0

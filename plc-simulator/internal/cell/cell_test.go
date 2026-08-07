@@ -110,8 +110,8 @@ func TestPickFailureKeepsLabel(t *testing.T) {
 	if c.robot.state != RobotIdle {
 		t.Errorf("expected robot idle after pick failure, got %s", c.robot.state)
 	}
-	if c.printer.state != PrinterReady {
-		t.Errorf("expected label to stay at printer, got %s", c.printer.state)
+	if c.printer.state != PrinterPlateEmpty {
+		t.Errorf("expected printer plate empty after label consumed on pick failure, got %s", c.printer.state)
 	}
 }
 

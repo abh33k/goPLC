@@ -50,8 +50,15 @@ type robotEvents struct {
 	appliedBoxID  int
 }
 
-func (r *Robot) advance(dtMs int, pickRequest, pasteRequest, labelReady bool, inPositionBoxID int, rng *rand.Rand) robotEvents {
+func (r *Robot) advance(dtMs int, pickRequest, pasteRequest, labelReady bool, inPositionBoxID int, rng *rand.Rand, overrides FaultOverrides) robotEvents {
 	var ev robotEvents
+
+	if overrides.RobotFault {
+		r.prevPickReq = pickRequest
+		r.prevPasteReq = pasteRequest
+		return ev
+	}
+
 	r.elapsedMs += dtMs
 
 	switch r.state {
@@ -66,7 +73,7 @@ func (r *Robot) advance(dtMs int, pickRequest, pasteRequest, labelReady bool, in
 		}
 	case RobotPicking:
 		if r.elapsedMs >= r.cfg.RobotReachMs+r.cfg.RobotPickMs {
-			if rng.Float64() < r.pickFailRate {
+			if overrides.RobotPickFail || rng.Float64() < r.pickFailRate {
 				r.state = RobotIdle
 				ev.pickFailed = true
 			} else {
@@ -90,7 +97,7 @@ func (r *Robot) advance(dtMs int, pickRequest, pasteRequest, labelReady bool, in
 		}
 	case RobotPasting:
 		if r.elapsedMs >= r.cfg.RobotApplyMs {
-			if rng.Float64() < r.pasteFailRate {
+			if overrides.RobotPasteFail || rng.Float64() < r.pasteFailRate {
 				r.state = RobotWaiting
 				ev.pasteFailed = true
 				ev.appliedBoxID = r.targetBoxID

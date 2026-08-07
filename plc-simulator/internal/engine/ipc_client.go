@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"os"
 	"time"
+
+	"github.com/abheek/goPLC/shared/types"
 )
 
 // IPCResult is the normalized response from the IPC server.
@@ -152,35 +154,65 @@ func (c *httpIPC) PrintRequest(operator string, flag int) IPCResult {
 
 // --- Engine wrappers (replaced ipc_sim.go) ---
 
+// ipcAllowed returns false when an IPC connection fault is active, causing all
+// IPC calls to behave as if the remote server is unreachable.
+func (e *Engine) ipcAllowed() bool {
+	return !e.hasActiveFault(types.DeviceIPC)
+}
+
 func (e *Engine) IPCLogin(username, password string) bool {
+	if !e.ipcAllowed() {
+		return false
+	}
 	return ipc.Login(username, password).Success
 }
 
 func (e *Engine) IPCLogout(username string) bool {
+	if !e.ipcAllowed() {
+		return false
+	}
 	return ipc.Logout(username).Success
 }
 
 func (e *Engine) IPCSelectOBD(obd, workstation string) bool {
+	if !e.ipcAllowed() {
+		return false
+	}
 	return ipc.SelectOBD(e.operatorName(), obd, workstation).Success
 }
 
 func (e *Engine) IPCPrintSample(obd, workstation string) bool {
+	if !e.ipcAllowed() {
+		return false
+	}
 	return ipc.PrintSample(e.operatorName(), obd, workstation).Success
 }
 
 func (e *Engine) IPCConfirmSample(obd, workstation string) bool {
+	if !e.ipcAllowed() {
+		return false
+	}
 	return ipc.ConfirmSample(e.operatorName(), obd, workstation).Success
 }
 
 func (e *Engine) IPCLineClear(obd, workstation string) IPCResult {
+	if !e.ipcAllowed() {
+		return IPCResult{Success: false, Message: "IPC connection fault"}
+	}
 	return ipc.LineClear(e.operatorName(), obd, workstation)
 }
 
 func (e *Engine) IPCPreparePrint(obd, workstation, mat, lot string, quantity int32) IPCResult {
+	if !e.ipcAllowed() {
+		return IPCResult{Success: false, Message: "IPC connection fault"}
+	}
 	return ipc.PreparePrint(e.operatorName(), obd, workstation, mat, lot, quantity)
 }
 
 func (e *Engine) IPCPrepareVerify(obd string) bool {
+	if !e.ipcAllowed() {
+		return false
+	}
 	e.mu.RLock()
 	batch := e.state.Batch
 	e.mu.RUnlock()
@@ -188,10 +220,16 @@ func (e *Engine) IPCPrepareVerify(obd string) bool {
 }
 
 func (e *Engine) IPCVerifyLabel(bc2d string) bool {
+	if !e.ipcAllowed() {
+		return false
+	}
 	return ipc.VerifyLabel(e.operatorName(), bc2d).Success
 }
 
 func (e *Engine) IPCPrintRequest(flag int) IPCResult {
+	if !e.ipcAllowed() {
+		return IPCResult{Success: false, Message: "IPC connection fault"}
+	}
 	return ipc.PrintRequest(e.operatorName(), flag)
 }
 

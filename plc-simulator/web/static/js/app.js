@@ -209,31 +209,53 @@ function renderDeviceFaults(activeFaults) {
     var list = document.getElementById('device-fault-list');
     if (!list) return;
 
-    var html = '<div class="device-row header-row"><span>Device</span><span>State</span><span>Code</span><span>Description</span><span>Selector</span><span>Action</span></div>';
     var devices = ['Printer51', 'Printer52', 'Robot', 'M2Scanner', 'IPC', 'PLCM1', 'PLCM2'];
+
+    // Full build on first render (including when the loading placeholder is
+    // still present); targeted updates afterwards to preserve dropdown state
+    // across 50ms WebSocket snapshots.
+    if (list.children.length === 0 || list.querySelector('.device-loading')) {
+        var html = '<div class="device-row header-row"><span>Device</span><span>State</span><span>Code</span><span>Description</span><span>Selector</span><span>Action</span></div>';
+        devices.forEach(function (device) {
+            var fault = activeFaults[device];
+            var active = fault && fault.active;
+            var codes = deviceFaultCodes[device] || [];
+            var options = '<option value="">-- Select --</option>';
+            codes.forEach(function (c) {
+                options += '<option value="' + c.code + '">' + c.code + ' - ' + c.desc + '</option>';
+            });
+            html += '<div class="device-row" id="dev-row-' + device + '">' +
+                '<span class="device-name">' + device + '</span>' +
+                '<span class="' + (active ? 'fault' : 'ok') + '">' + (active ? 'FAULT' : 'OK') + '</span>' +
+                '<span class="device-fault-code">' + (active ? fault.code : '\u2014') + '</span>' +
+                '<span class="device-fault-desc">' + (active ? fault.description : '\u2014') + '</span>' +
+                '<span><select id="dev-sel-' + device + '" onchange="onDeviceFaultSelect(\'' + device + '\')">' + options + '</select></span>' +
+                '<span><button id="dev-btn-' + device + '" class="btn ' + (active ? 'btn-success' : 'btn-warning') + '" onclick="toggleDeviceFault(\'' + device + '\')">' + (active ? 'Clear' : 'Trigger') + '</button></span>' +
+                '</div>';
+        });
+        list.innerHTML = html;
+        return;
+    }
+
+    // Targeted in-place updates for each device row.
     devices.forEach(function (device) {
         var fault = activeFaults[device];
         var active = fault && fault.active;
-        var stateClass = active ? 'fault' : 'ok';
-        var stateText = active ? 'FAULT' : 'OK';
-        var code = active ? fault.code : '\u2014';
-        var desc = active ? fault.description : '\u2014';
-        var codes = deviceFaultCodes[device] || [];
-        var options = '<option value="">-- Select --</option>';
-        codes.forEach(function (c) {
-            options += '<option value="' + c.code + '">' + c.code + ' - ' + c.desc + '</option>';
-        });
-
-        html += '<div class="device-row" id="dev-row-' + device + '">' +
-            '<span class="device-name">' + device + '</span>' +
-            '<span class="' + stateClass + '">' + stateText + '</span>' +
-            '<span class="device-fault-code">' + code + '</span>' +
-            '<span class="device-fault-desc">' + desc + '</span>' +
-            '<td><select id="dev-sel-' + device + '" onchange="onDeviceFaultSelect(\'' + device + '\')">' + options + '</select></td>' +
-            '<td><button id="dev-btn-' + device + '" class="btn ' + (active ? 'btn-success' : 'btn-warning') + '" onclick="toggleDeviceFault(\'' + device + '\')">' + (active ? 'Clear' : 'Trigger') + '</button></td>' +
-            '</div>';
+        var row = document.getElementById('dev-row-' + device);
+        if (!row) return;
+        var cells = row.querySelectorAll('span');
+        if (cells.length < 4) return;
+        cells[1].textContent = active ? 'FAULT' : 'OK';
+        cells[1].className = active ? 'fault' : 'ok';
+        cells[2].textContent = active ? fault.code : '\u2014';
+        cells[3].textContent = active ? fault.description : '\u2014';
+        var btn = document.getElementById('dev-btn-' + device);
+        if (btn) {
+            var isClear = btn.textContent === 'Clear';
+            if (active && !isClear) { btn.textContent = 'Clear'; btn.className = 'btn btn-success'; }
+            else if (!active && isClear) { btn.textContent = 'Trigger'; btn.className = 'btn btn-warning'; }
+        }
     });
-    list.innerHTML = html;
 }
 
 function onDeviceFaultSelect(device) {
@@ -650,6 +672,8 @@ function updateAutoFeedToggle(enabled) {
     button.classList.toggle('btn-success', enabled);
     button.classList.toggle('btn-primary', !enabled);
     button.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+    const feedBtn = document.getElementById('manual-feed-btn');
+    if (feedBtn) feedBtn.disabled = enabled;
 }
 
 function toggleAutoFeed() {

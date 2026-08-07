@@ -13,7 +13,10 @@ func (s *Scanner) reset(cfg Config) {
 	s.failRate = cfg.ScanFailRate
 }
 
-func (s *Scanner) decode(code string, rng *rand.Rand) bool {
+func (s *Scanner) decode(code string, rng *rand.Rand, overrides FaultOverrides) bool {
+	if overrides.ScannerFault {
+		return false
+	}
 	if code == "" {
 		return false
 	}

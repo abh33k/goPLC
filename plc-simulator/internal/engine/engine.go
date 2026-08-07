@@ -189,7 +189,6 @@ func (e *Engine) ApplyVerificationResult(boxID int, passed bool) {
 // InjectFault sets or clears a device fault by code.
 func (e *Engine) InjectFault(device string, code string) {
 	e.mu.Lock()
-	defer e.mu.Unlock()
 
 	deviceID := types.DeviceID(device)
 	var def *types.FaultDef
@@ -198,6 +197,10 @@ func (e *Engine) InjectFault(device string, code string) {
 	}
 	if def == nil {
 		delete(e.activeFaults, device)
+		e.mu.Unlock()
+		if e.cell != nil {
+			e.cell.ClearFaultOverrides(deviceID)
+		}
 		return
 	}
 	e.activeFaults[device] = types.FaultState{
@@ -207,11 +210,49 @@ func (e *Engine) InjectFault(device string, code string) {
 		Active:      true,
 	}
 	e.state.LastUpdate = time.Now()
+	e.mu.Unlock()
+
+	if e.cell != nil {
+		deviceID := types.DeviceID(device)
+		e.cell.ApplyFaultOverrides(deviceID, types.FaultCode(code))
+	}
 }
 
 // ClearFault removes the active fault for the named device.
 func (e *Engine) ClearFault(device string) {
-	e.InjectFault(device, "")
+	e.mu.Lock()
+	delete(e.activeFaults, device)
+
+	// If the cleared device matches the engine's active fault type, also clear
+	// the engine fault so the cycle can resume without a separate Reset Error.
+	deviceID := types.DeviceID(device)
+	switch deviceID {
+	case types.DeviceRobot:
+		if e.faultType == "pick" {
+			e.faultType = ""
+			if e.execute != nil {
+				e.execute.fault = false
+				e.execute.plateEmptyEdge = false
+				e.execute.needReprint = true
+			}
+		}
+	case types.DevicePrinter51, types.DevicePrinter52:
+		if e.faultType == "print" {
+			e.faultType = ""
+			if e.execute != nil {
+				e.execute.fault = false
+				e.execute.plateEmptyEdge = false
+				e.execute.needReprint = true
+			}
+		}
+	}
+
+	e.state.LastUpdate = time.Now()
+	e.mu.Unlock()
+
+	if e.cell != nil {
+		e.cell.ClearFaultOverrides(deviceID)
+	}
 }
 
 // ClearAllFaults clears every active device fault.
@@ -220,6 +261,9 @@ func (e *Engine) ClearAllFaults() {
 	e.activeFaults = make(map[string]types.FaultState)
 	e.state.LastUpdate = time.Now()
 	e.mu.Unlock()
+	if e.cell != nil {
+		e.cell.ClearAllFaultOverrides()
+	}
 }
 
 // GetActiveFaults returns all currently active device faults.
@@ -231,6 +275,19 @@ func (e *Engine) GetActiveFaults() []types.FaultState {
 		result = append(result, fs)
 	}
 	return result
+}
+
+// hasActiveFault checks whether any fault from the given set of device IDs is
+// currently active. Used by IPC and PLC connection fault checks.
+func (e *Engine) hasActiveFault(deviceIDs ...types.DeviceID) bool {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	for _, id := range deviceIDs {
+		if fs, ok := e.activeFaults[string(id)]; ok && fs.Active {
+			return true
+		}
+	}
+	return false
 }
 
 // SetAcknowledgeCallback connects M2 acknowledgement to M1 completion.
@@ -349,6 +406,15 @@ func (e *Engine) VerifyScannedBox(operator string, scan cell.ScanEvent) {
 }
 
 func (e *Engine) scanCycle() {
+	// Skip the entire scan tick when a PLC connection fault is active,
+	// simulating an offline/disconnected engine.
+	if e.cell != nil && e.hasActiveFault(types.DevicePLCM1) {
+		return
+	}
+	if e.cell == nil && e.hasActiveFault(types.DevicePLCM2) {
+		return
+	}
+
 	e.pollIPCReplies()
 
 	if e.cell != nil {
@@ -559,7 +625,7 @@ func (e *Engine) executeTick() {
 	// Feed one box per label (exactly labelsTotal boxes). Auto-feed is off by
 	// default (manual Feed Box); the feed stops once the last box is on the
 	// belt so the belt can drain and the cycle complete.
-	if ex.autoFeed && !ex.fault && !ex.complete && ex.boxesFed < ex.labelsTotal {
+	if ex.autoFeed && !ex.fault && !ex.complete {
 		ex.feedTimer--
 		if ex.feedTimer <= 0 {
 			ex.feedTimer = ex.feedIntervalMs
@@ -586,7 +652,7 @@ func (e *Engine) executeTick() {
 		ex.faultType = "pick"
 		e.faultType = "pick"
 		notify = true
-		log.Printf("PLC CELL → pickFault")
+		log.Printf("PLC CELL → pickFault labelRemovedFromPlate")
 	}
 	ex.prevPickFailed = pickFailed
 
@@ -1015,6 +1081,8 @@ func (e *Engine) ResetError() error {
 	}
 	e.execute.fault = false
 	e.execute.needReprint = true
+	e.execute.plateEmptyEdge = false // suppress auto-advance FLAG=1; use reprint FLAG=0
+	e.execute.printDone = false      // allow reprint chain to run
 	e.faultType = ""
 	e.state.LastUpdate = time.Now()
 	e.mu.Unlock()
@@ -1054,6 +1122,10 @@ func (e *Engine) EmergencyStop() error {
 	e.state.LastUpdate = time.Now()
 	e.mu.Unlock()
 
+	if e.cell != nil {
+		e.cell.ClearAllFaultOverrides()
+	}
+
 	if err := e.sm.Transition(types.EventEmergencyStop); err != nil {
 		return err
 	}
@@ -1077,6 +1149,7 @@ func (e *Engine) ResetSystem() error {
 	}
 	if e.cell != nil {
 		e.cell.Reset()
+		e.cell.ClearAllFaultOverrides()
 		e.cell.SetAutoFeed(true)
 		for i := range e.io.Outputs {
 			e.io.Outputs[i] = false

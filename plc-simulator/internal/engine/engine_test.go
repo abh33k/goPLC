@@ -90,6 +90,19 @@ func waitForFlags(t *testing.T, operator string, want int, timeout time.Duration
 	return nil
 }
 
+func waitForApplied(t *testing.T, e *Engine, want int32, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		applied, _, _, _ := e.GetExecuteStats()
+		if applied >= want {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("did not observe %d applied labels within %v", want, timeout)
+}
+
 func prepareM1(t *testing.T, engine *Engine) {
 	t.Helper()
 	if err := engine.Login("admin", "pass"); err != nil {
@@ -210,6 +223,11 @@ func TestBothMachinesRunThroughQuantity(t *testing.T) {
 		t.Fatalf("M2 StartMirrorCycle failed: %v", err)
 	}
 
+	// Keep feeding until both labels are applied, then disable auto-feed so
+	// the belt can drain and the cycle complete.
+	waitForApplied(t, m1, 2, 5*time.Second)
+	m1.SetExecuteAutoFeed(false)
+
 	waitForState(t, m2, "CYCLE_COMPLETED", 5*time.Second)
 	if m1.GetCurrentState() != "RUNNING" {
 		t.Fatalf("Expected M1 to await M2 acknowledgement, got %s", m1.GetCurrentState())
@@ -230,7 +248,6 @@ func TestBothMachinesRunThroughQuantity(t *testing.T) {
 	if m2Applied, m2Scanned, m2Passed, m2Rejected := m2.GetExecuteStats(); m2Applied != 2 || m2Scanned != 2 || m2Passed != 2 || m2Rejected != 0 {
 		t.Errorf("Expected M2 stats synced 2/2/2/0, got %d/%d/%d/%d", m2Applied, m2Scanned, m2Passed, m2Rejected)
 	}
-
 	if err := m2.AcknowledgeCompletion(); err != nil {
 		t.Fatalf("M2 AcknowledgeCompletion failed: %v", err)
 	}
@@ -273,6 +290,9 @@ func TestRunNewOBD(t *testing.T) {
 	if err := m2.StartMirrorCycle(); err != nil {
 		t.Fatalf("M2 StartMirrorCycle failed: %v", err)
 	}
+
+	waitForApplied(t, m1, 1, 5*time.Second)
+	m1.SetExecuteAutoFeed(false)
 	waitForState(t, m2, "CYCLE_COMPLETED", 5*time.Second)
 	if err := m2.AcknowledgeCompletion(); err != nil {
 		t.Fatalf("M2 AcknowledgeCompletion failed: %v", err)
@@ -443,6 +463,8 @@ func TestExecuteCycleCompletesQuantity(t *testing.T) {
 		t.Fatalf("M2 StartMirrorCycle failed: %v", err)
 	}
 
+	waitForApplied(t, m1, 2, 5*time.Second)
+	m1.SetExecuteAutoFeed(false)
 	waitForState(t, m2, "CYCLE_COMPLETED", 5*time.Second)
 	if err := m2.AcknowledgeCompletion(); err != nil {
 		t.Fatalf("M2 AcknowledgeCompletion failed: %v", err)
@@ -541,13 +563,15 @@ func TestExecuteScanFailureRejects(t *testing.T) {
 	}
 	sim.setTotal("admin", 2)
 	m1.SetExecuteAutoFeed(true)
-	if err := m1.StartCycle(0); err != nil {
+	if err := m1.StartCycle(30000); err != nil {
 		t.Fatalf("StartCycle failed: %v", err)
 	}
 	if err := m2.StartMirrorCycle(); err != nil {
 		t.Fatalf("M2 StartMirrorCycle failed: %v", err)
 	}
 
+	waitForApplied(t, m1, 2, 5*time.Second)
+	m1.SetExecuteAutoFeed(false)
 	waitForState(t, m2, "CYCLE_COMPLETED", 5*time.Second)
 	if err := m2.AcknowledgeCompletion(); err != nil {
 		t.Fatalf("M2 AcknowledgeCompletion failed: %v", err)
