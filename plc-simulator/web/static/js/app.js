@@ -188,7 +188,73 @@ function handlePLCUpdate(data) {
             updateM2Dynamic(data.PLC2);
         }
     }
+    if (data.PLC1 && data.PLC1.data) {
+        renderDeviceFaults(data.PLC1.data.activeFaults || {});
+    }
     updateEstopButton();
+}
+
+// --- Device Fault Panel ---
+const deviceFaultCodes = {
+    'Printer51': [{ code: 'F001', desc: 'Connection error' }, { code: 'F002', desc: 'Print issue' }, { code: 'F003', desc: 'No data' }, { code: 'F004', desc: 'No label' }, { code: 'F999', desc: 'Unknown fault' }],
+    'Printer52': [{ code: 'F001', desc: 'Connection error' }, { code: 'F002', desc: 'Print issue' }, { code: 'F003', desc: 'No data' }, { code: 'F004', desc: 'No label' }, { code: 'F999', desc: 'Unknown fault' }],
+    'Robot': [{ code: 'F101', desc: 'Connection error' }, { code: 'F102', desc: 'Pick failed' }, { code: 'F103', desc: 'Paste failed' }, { code: 'F999', desc: 'Unknown fault' }],
+    'M2Scanner': [{ code: 'F201', desc: 'Connection error' }, { code: 'F202', desc: 'Scan failed' }, { code: 'F999', desc: 'Unknown fault' }],
+    'IPC': [{ code: 'F301', desc: 'Connection error' }, { code: 'F302', desc: 'Data error' }, { code: 'F303', desc: 'Logic error' }, { code: 'F999', desc: 'Unknown fault' }],
+    'PLCM1': [{ code: 'F401', desc: 'Connection error' }, { code: 'F999', desc: 'Unknown fault' }],
+    'PLCM2': [{ code: 'F501', desc: 'Connection error' }, { code: 'F999', desc: 'Unknown fault' }]
+};
+
+function renderDeviceFaults(activeFaults) {
+    var list = document.getElementById('device-fault-list');
+    if (!list) return;
+
+    var html = '<div class="device-row header-row"><span>Device</span><span>State</span><span>Code</span><span>Description</span><span>Selector</span><span>Action</span></div>';
+    var devices = ['Printer51', 'Printer52', 'Robot', 'M2Scanner', 'IPC', 'PLCM1', 'PLCM2'];
+    devices.forEach(function (device) {
+        var fault = activeFaults[device];
+        var active = fault && fault.active;
+        var stateClass = active ? 'fault' : 'ok';
+        var stateText = active ? 'FAULT' : 'OK';
+        var code = active ? fault.code : '\u2014';
+        var desc = active ? fault.description : '\u2014';
+        var codes = deviceFaultCodes[device] || [];
+        var options = '<option value="">-- Select --</option>';
+        codes.forEach(function (c) {
+            options += '<option value="' + c.code + '">' + c.code + ' - ' + c.desc + '</option>';
+        });
+
+        html += '<div class="device-row" id="dev-row-' + device + '">' +
+            '<span class="device-name">' + device + '</span>' +
+            '<span class="' + stateClass + '">' + stateText + '</span>' +
+            '<span class="device-fault-code">' + code + '</span>' +
+            '<span class="device-fault-desc">' + desc + '</span>' +
+            '<td><select id="dev-sel-' + device + '" onchange="onDeviceFaultSelect(\'' + device + '\')">' + options + '</select></td>' +
+            '<td><button id="dev-btn-' + device + '" class="btn ' + (active ? 'btn-success' : 'btn-warning') + '" onclick="toggleDeviceFault(\'' + device + '\')">' + (active ? 'Clear' : 'Trigger') + '</button></td>' +
+            '</div>';
+    });
+    list.innerHTML = html;
+}
+
+function onDeviceFaultSelect(device) {
+    var sel = document.getElementById('dev-sel-' + device);
+    var btn = document.getElementById('dev-btn-' + device);
+    if (!sel || !btn) return;
+    btn.disabled = !sel.value;
+}
+
+function toggleDeviceFault(device) {
+    var sel = document.getElementById('dev-sel-' + device);
+    var btn = document.getElementById('dev-btn-' + device);
+    if (!sel || !btn) return;
+
+    if (btn.textContent === 'Clear') {
+        sendAction('PLC1', 'clearFault', { device: device });
+    } else {
+        var code = sel.value;
+        if (!code) { showStatus('PLC1', 'Select a fault code first', 'error'); return; }
+        sendAction('PLC1', 'injectFault', { device: device, code: code });
+    }
 }
 
 function handleActionResponse(resp) {

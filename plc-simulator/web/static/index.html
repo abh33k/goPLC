@@ -59,6 +59,18 @@
         .animation-status .cell-grid { grid-template-columns: repeat(4, 1fr); }
         .animation-controls { display: flex; gap: 8px; }
         .animation-controls .btn { flex: 1; }
+        .device-panel { margin-top: 16px; background: var(--surface-soft); border: 1px solid var(--hairline); padding: 12px; }
+        .device-panel h2 { color: var(--ink); font-size: 14px; font-weight: 700; margin-bottom: 8px; border-bottom: 1px solid var(--hairline); padding-bottom: 8px; letter-spacing: 0; }
+        .device-grid { display: flex; flex-direction: column; gap: 4px; }
+        .device-row { display: grid; grid-template-columns: 120px 70px 80px 1fr 160px 120px; gap: 8px; align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--hairline); font-size: 13px; }
+        .device-row.header-row { font-weight: 700; color: var(--mute); font-size: 11px; border-bottom: 2px solid var(--hairline-strong); }
+        .device-row .ok { color: var(--success); font-weight: 700; }
+        .device-row .fault { color: var(--danger); font-weight: 700; }
+        .device-fault-code { font-family: var(--mono); font-size: 12px; }
+        .device-fault-desc { color: var(--body); font-size: 12px; }
+        .device-row select { width: 100%; padding: 4px 6px; border: 1px solid var(--hairline); border-radius: 4px; font-family: var(--mono); font-size: 11px; background: var(--canvas); color: var(--ink); }
+        .device-row .btn { padding: 4px 10px; font-size: 11px; min-height: 28px; }
+        .device-loading { color: var(--mute); font-size: 12px; padding: 12px; }
         #robot-status {
             position: absolute; left: 31.25%; top: 66%; transform: translateX(-50%);
             background: rgba(17, 24, 39, 0.8); backdrop-filter: blur(4px);
@@ -400,8 +412,15 @@
             </div>
         </div>
 
+        <div class="device-panel">
+            <h2>[SYS] Device Status</h2>
+            <div id="device-fault-list" class="device-grid">
+                <div class="device-loading">Loading device states...</div>
+            </div>
+        </div>
+
     </div>
 
-    <script src="/static/js/app.js?v=25"></script>
+    <script src="/static/js/app.js?v=26"></script>
 </body>
 </html>

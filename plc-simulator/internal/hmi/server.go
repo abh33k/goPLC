@@ -264,6 +264,18 @@ func (s *Server) processAction(msg HMIMessage) PLCResponse {
 		enabled, _ := msg.Data["enabled"].(bool)
 		eng.SetExecuteAutoFeed(enabled)
 
+	case "injectFault":
+		device, _ := msg.Data["device"].(string)
+		code, _ := msg.Data["code"].(string)
+		eng.InjectFault(device, code)
+
+	case "clearFault":
+		device, _ := msg.Data["device"].(string)
+		eng.ClearFault(device)
+
+	case "clearAllFaults":
+		eng.ClearAllFaults()
+
 	case "resetError":
 		err = eng.ResetError()
 

@@ -46,6 +46,9 @@ type Engine struct {
 	// Off by default (manual Feed Box); tests turn it on to run unattended.
 	executeAutoFeed bool
 
+	// activeFaults holds the current device fault states keyed by device ID.
+	activeFaults map[string]types.FaultState
+
 	ipcTasks   chan ipcTask
 	ipcReplies chan ipcReply
 }
@@ -145,11 +148,12 @@ func NewEngineWithConfig(plcID string, engineType EngineType, updateRateMs int, 
 		state: types.PLCState{
 			PLCID: plcID,
 		},
-		stopChan:   make(chan struct{}),
-		updateRate: time.Duration(updateRateMs) * time.Millisecond,
-		execute:    &executeController{},
-		ipcTasks:   make(chan ipcTask, 16),
-		ipcReplies: make(chan ipcReply, 16),
+		stopChan:     make(chan struct{}),
+		updateRate:   time.Duration(updateRateMs) * time.Millisecond,
+		execute:      &executeController{},
+		activeFaults: make(map[string]types.FaultState),
+		ipcTasks:     make(chan ipcTask, 16),
+		ipcReplies:   make(chan ipcReply, 16),
 	}
 	if engineType == EngineTypePLC1 {
 		e.cellCfg = cfg
@@ -180,6 +184,53 @@ func (e *Engine) ApplyVerificationResult(boxID int, passed bool) {
 		e.cell.SetVerification(boxID, passed)
 	}
 	log.Printf("PLC SYNC → verifyCallback boxID=%d passed=%v", boxID, passed)
+}
+
+// InjectFault sets or clears a device fault by code.
+func (e *Engine) InjectFault(device string, code string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	deviceID := types.DeviceID(device)
+	var def *types.FaultDef
+	if code != "" {
+		def = types.FindFaultDef(deviceID, types.FaultCode(code))
+	}
+	if def == nil {
+		delete(e.activeFaults, device)
+		return
+	}
+	e.activeFaults[device] = types.FaultState{
+		Device:      def.Device,
+		Code:        def.Code,
+		Description: def.Description,
+		Active:      true,
+	}
+	e.state.LastUpdate = time.Now()
+}
+
+// ClearFault removes the active fault for the named device.
+func (e *Engine) ClearFault(device string) {
+	e.InjectFault(device, "")
+}
+
+// ClearAllFaults clears every active device fault.
+func (e *Engine) ClearAllFaults() {
+	e.mu.Lock()
+	e.activeFaults = make(map[string]types.FaultState)
+	e.state.LastUpdate = time.Now()
+	e.mu.Unlock()
+}
+
+// GetActiveFaults returns all currently active device faults.
+func (e *Engine) GetActiveFaults() []types.FaultState {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	result := make([]types.FaultState, 0, len(e.activeFaults))
+	for _, fs := range e.activeFaults {
+		result = append(result, fs)
+	}
+	return result
 }
 
 // SetAcknowledgeCallback connects M2 acknowledgement to M1 completion.
@@ -672,6 +723,7 @@ func (e *Engine) GetSnapshot() map[string]interface{} {
 		"digitalOutputs":    e.io.Outputs,
 		"analogInputs":      e.analog.Inputs,
 		"lastUpdate":        e.state.LastUpdate,
+		"activeFaults":      e.activeFaults,
 	}
 	if e.cell != nil {
 		data["cell"] = e.cell.Snapshot()
@@ -998,6 +1050,7 @@ func (e *Engine) EmergencyStop() error {
 	e.mirrorCycle = false
 	e.state.Running = false
 	e.faultType = "estop"
+	e.activeFaults = make(map[string]types.FaultState)
 	e.state.LastUpdate = time.Now()
 	e.mu.Unlock()
 
@@ -1031,6 +1084,7 @@ func (e *Engine) ResetSystem() error {
 	}
 	e.cycleActive = false
 	e.mirrorCycle = false
+	e.activeFaults = make(map[string]types.FaultState)
 	e.stats.labelsApplied = 0
 	e.stats.labelsScanned = 0
 	e.stats.labelsPassed = 0
