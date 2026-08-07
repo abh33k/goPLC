@@ -2,11 +2,16 @@ package logx
 
 import (
 	"fmt"
+	"io"
 
 	"github.com/abheek/goPLC/shared/logging"
 )
 
 var L = logging.NewLogger(500)
+
+func SetOutput(output io.Writer) {
+	L.SetOutput(output)
+}
 
 func Infof(format string, a ...interface{}) {
 	L.Log(logging.LevelInfo, fmt.Sprintf(format, a...))

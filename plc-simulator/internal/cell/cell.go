@@ -28,12 +28,15 @@ type Cell struct {
 	scanner Scanner
 	sorter  Sorter
 
-	pulses         map[int]int
-	nextCode       int
-	labelsApplied  int
-	labelsScanned  int
-	labelsPassed   int
-	labelsRejected int
+	pulses           map[int]int
+	nextCode         int
+	pendingLabelCode string
+	heldLabelCode    string
+	lastScannedCode  string
+	labelsApplied    int
+	labelsScanned    int
+	labelsPassed     int
+	labelsRejected   int
 }
 
 // New creates a Cell operating on the given DigitalIO array (nil allocates
@@ -115,6 +118,12 @@ func (c *Cell) Advance(dt time.Duration) []ScanEvent {
 		labelReady, boxID, c.rng)
 
 	c.printer.advance(dtMs, c.io.Outputs[types.OutPrinterDispense], ev.pickTaken)
+	if ev.pickTaken {
+		// Bind the IPC code to the physical label at pick time. A later print
+		// response may prepare the next label while this one is being applied.
+		c.heldLabelCode = c.pendingLabelCode
+		c.pendingLabelCode = ""
+	}
 	c.applyPaste(ev.pasteComplete, ev.appliedBoxID)
 	scan := c.advanceScanner()
 	c.advanceSorter()
@@ -168,6 +177,14 @@ func (c *Cell) SetVerification(boxID int, passed bool) bool {
 		return true
 	}
 	return false
+}
+
+// SetPendingLabelCode supplies the exact code returned by IPCPrintRequest for
+// the label currently held by the robot.
+func (c *Cell) SetPendingLabelCode(code string) {
+	c.mu.Lock()
+	c.pendingLabelCode = code
+	c.mu.Unlock()
 }
 
 // RobotIdle reports whether the SCARA arm is back at its home position.
@@ -263,6 +280,9 @@ func (c *Cell) Reset() {
 	c.sorter.reset(c.cfg)
 	c.pulses = make(map[int]int)
 	c.nextCode = 0
+	c.pendingLabelCode = ""
+	c.heldLabelCode = ""
+	c.lastScannedCode = ""
 	c.labelsApplied = 0
 	c.labelsScanned = 0
 	c.labelsPassed = 0
@@ -314,15 +334,16 @@ func (c *Cell) Snapshot() map[string]interface{} {
 			"rejectGate": c.io.Outputs[types.OutSorterReject],
 			"passGate":   c.io.Outputs[types.OutSorterPass],
 		},
-		"boxes":          boxes,
-		"boxCount":       len(c.conv.boxes),
-		"inPosition":     inPos != nil,
-		"atScanner":      atScan != nil,
-		"labelsApplied":  c.labelsApplied,
-		"labelsScanned":  c.labelsScanned,
-		"labelsPassed":   c.labelsPassed,
-		"labelsRejected": c.labelsRejected,
-		"nextCode":       c.nextCode,
+		"boxes":           boxes,
+		"boxCount":        len(c.conv.boxes),
+		"inPosition":      inPos != nil,
+		"atScanner":       atScan != nil,
+		"labelsApplied":   c.labelsApplied,
+		"labelsScanned":   c.labelsScanned,
+		"labelsPassed":    c.labelsPassed,
+		"labelsRejected":  c.labelsRejected,
+		"lastScannedCode": c.lastScannedCode,
+		"nextCode":        c.nextCode,
 	}
 }
 
@@ -334,7 +355,13 @@ func (c *Cell) applyPaste(pasteComplete bool, boxID int) {
 	if b := c.conv.boxByID(boxID); b != nil {
 		b.HasLabel = true
 		c.nextCode++
-		b.Code = fmt.Sprintf("BC2D-%04d", c.nextCode)
+		if c.heldLabelCode != "" {
+			b.Code = c.heldLabelCode
+			c.heldLabelCode = ""
+		} else {
+			// Direct cell tests may not have an IPC print response.
+			b.Code = fmt.Sprintf("BC2D-%04d", c.nextCode)
+		}
 		c.labelsApplied++
 	}
 }
@@ -347,6 +374,7 @@ func (c *Cell) advanceScanner() *ScanEvent {
 	}
 	b.Scanned = true
 	b.DecodeOK = c.scanner.decode(b.Code, c.rng)
+	c.lastScannedCode = b.Code
 	c.labelsScanned++
 	return &ScanEvent{BoxID: b.ID, BC2D: b.Code, ReadOK: b.DecodeOK}
 }

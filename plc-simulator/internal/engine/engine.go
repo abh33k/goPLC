@@ -52,15 +52,16 @@ type Engine struct {
 // executeController drives the per-label print/apply/verify chains while the
 // cell advances on the engine scan tick.
 type executeController struct {
-	active       bool
-	fault        bool
-	faultType    string
-	firstPrint   bool
-	pendingPrint bool
-	pendingScan  bool
-	currentSeq   int32
-	labelsTotal  int32
-	printDone    bool
+	active           bool
+	fault            bool
+	faultType        string
+	firstPrint       bool
+	pendingPrint     bool
+	pendingScan      bool
+	currentSeq       int32
+	currentLabelCode string
+	labelsTotal      int32
+	printDone        bool
 
 	plateEmptyEdge bool
 	prevPlateEmpty bool
@@ -343,6 +344,10 @@ func (e *Engine) handleIPCReply(r ipcReply) {
 		}
 		if seq := intFromData(r.res.Data, "seq"); seq > 0 {
 			ex.currentSeq = int32(seq)
+		}
+		if labelCode, ok := r.res.Data["labelCode"].(string); ok && labelCode != "" {
+			ex.currentLabelCode = labelCode
+			e.cell.SetPendingLabelCode(labelCode)
 		}
 		if printed := intFromData(r.res.Data, "labelsPrinted"); printed > 0 {
 			e.state.Batch.LabelsPrinted = int32(printed)
@@ -814,8 +819,8 @@ func (e *Engine) PreparePrint(mat, lot string, quantity int32) error {
 		}
 		e.mu.RUnlock()
 		m2.SyncBatch(provisional)
-		if err := m2.prepareVerifyLocal(); err != nil {
-			return fmt.Errorf("failed to prepare M2 verify: %w", err)
+		if err := m2.PrepareVerify(); err != nil {
+			return fmt.Errorf("failed to prepare M2 verify through IPC: %w", err)
 		}
 	}
 

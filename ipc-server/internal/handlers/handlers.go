@@ -453,18 +453,6 @@ func PreparePrint(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, http.StatusInternalServerError, map[string]interface{}{"success": false, "message": fmt.Sprintf("batch manifest failed: %v", err)})
 				return
 			}
-			lblPath := filepath.Join(bridge.LabelRoot(), updated.OBD, updated.BCID, updated.BCID+".lbl")
-			codes, parseErr := verification.ParseLBL(lblPath)
-			if parseErr != nil {
-				_ = batches.Remove(bridge.LabelRoot(), updated.OBD, updated.BCID)
-				writeJSON(w, http.StatusBadGateway, map[string]interface{}{"success": false, "message": fmt.Sprintf("label verification data failed: %v", parseErr)})
-				return
-			}
-			if verifyErr := verification.New(bridge.LabelRoot()).Prepare(updated.BCID, updated.OBD, updated.Material, updated.Lot, codes); verifyErr != nil {
-				_ = batches.Remove(bridge.LabelRoot(), updated.OBD, updated.BCID)
-				writeJSON(w, http.StatusInternalServerError, map[string]interface{}{"success": false, "message": fmt.Sprintf("label verification data failed: %v", verifyErr)})
-				return
-			}
 			if resetErr := verification.New(bridge.LabelRoot()).ResetPrintTracking(updated.OBD, updated.BCID); resetErr != nil {
 				logx.Warnf("PreparePrint: reset print tracking error: %v", resetErr)
 			}
@@ -563,18 +551,24 @@ func VerifyLabel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	bc2d := asString(payload, "BC2D", "bc2d")
-	if bc2d == "" {
-		writeJSON(w, http.StatusOK, map[string]interface{}{"success": false, "message": "no label code read"})
-		return
-	}
-
 	input, err := json.Marshal(payload)
 	if err != nil {
 		errResp(w, http.StatusBadRequest, "invalid verification input")
 		return
 	}
 	logx.Infof("IPCVerifyCalled %s", string(input))
+	bc2d := asString(payload, "BC2D", "bc2d")
+	if bc2d == "" {
+		writeJSON(w, http.StatusOK, map[string]interface{}{"success": false, "message": "no label code read"})
+		return
+	}
+	if err := verification.New(bridge.LabelRoot()).Verify(sess.BCID, sess.OBD, bc2d); err != nil {
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"success": false,
+			"message": err.Error(),
+		})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"message": "label verification accepted",

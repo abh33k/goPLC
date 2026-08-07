@@ -36,6 +36,7 @@ ipc_oldcode/
 
 # Runtime logs
 logs/
+applogs/
 
 # Downloaded labels
 LabelDL/

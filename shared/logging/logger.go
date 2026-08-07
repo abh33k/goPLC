@@ -2,6 +2,7 @@ package logging
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"sync"
 	"time"
@@ -31,6 +32,7 @@ type Logger struct {
 	entries     []Entry
 	maxEntries  int
 	subscribers []chan Entry
+	output      io.Writer
 }
 
 // NewLogger creates a new logger
@@ -41,6 +43,7 @@ func NewLogger(maxEntries int) *Logger {
 	return &Logger{
 		entries:    make([]Entry, 0, maxEntries),
 		maxEntries: maxEntries,
+		output:     os.Stdout,
 	}
 }
 
@@ -73,8 +76,23 @@ func (l *Logger) Log(level Level, message string, source ...string) {
 	}
 	l.mu.RUnlock()
 
-	// Also print to stdout
-	fmt.Printf("[%s] %s: %s\n", entry.Timestamp.Format("15:04:05"), entry.Level, entry.Message)
+	l.mu.RLock()
+	output := l.output
+	l.mu.RUnlock()
+	if output == nil {
+		output = os.Stdout
+	}
+	fmt.Fprintf(output, "[%s] %s: %s\n", entry.Timestamp.Format("15:04:05"), entry.Level, entry.Message)
+}
+
+// SetOutput changes the destination used for live structured log output.
+func (l *Logger) SetOutput(output io.Writer) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if output == nil {
+		output = os.Stdout
+	}
+	l.output = output
 }
 
 // Info logs an info message

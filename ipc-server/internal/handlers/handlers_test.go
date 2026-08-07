@@ -329,6 +329,14 @@ func TestLocalHandlersAndLogout(t *testing.T) {
 	if status.Code != http.StatusOK || response["success"] != true {
 		t.Fatalf("verify response: status=%d response=%#v", status.Code, response)
 	}
+	status, response = requestJSON(t, VerifyLabel, map[string]interface{}{"OPERATOR": "alice", "BC2D": "LABEL-789"})
+	if status.Code != http.StatusOK || response["success"] != false {
+		t.Fatalf("duplicate verify response: status=%d response=%#v", status.Code, response)
+	}
+	status, response = requestJSON(t, VerifyLabel, map[string]interface{}{"OPERATOR": "alice", "BC2D": "UNKNOWN-LABEL"})
+	if status.Code != http.StatusOK || response["success"] != false {
+		t.Fatalf("unknown verify response: status=%d response=%#v", status.Code, response)
+	}
 
 	status, response = requestJSON(t, Logout, map[string]interface{}{"OPERATOR": "alice"})
 	if status.Code != http.StatusOK || response["success"] != true {

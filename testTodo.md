@@ -130,6 +130,12 @@ of adding test code unless automation is explicitly requested.
 - [ ] Restore the IPC dashboard Batches tab.
 - [ ] Add batch detail and Confirm & Close tests.
 - [ ] Add metrics/OEE tests if metrics are implemented.
+- [ ] **OPC UA porting**: expose the current PLC workflow, cell devices, live
+      counters, faults, batch state, and control actions through the OPC UA
+      interface with contract and interoperability tests.
+- [ ] **3D visualization**: add a 3D representation of the print/apply and
+      verification line, synchronized with PLC snapshots, conveyor positions,
+      robot tracking, scanner results, sorter routing, and fault states.
 
 ## Completed Verification
 

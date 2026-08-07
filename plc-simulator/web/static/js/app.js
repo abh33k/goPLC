@@ -1136,8 +1136,8 @@ function startBothCycles() {
         if (applied) applied.textContent = c.labelsApplied > 0 ? c.labelsApplied : 0;
         const rejected = el('anim-rejected');
         if (rejected) rejected.textContent = c.labelsRejected > 0 ? c.labelsRejected : 0;
-        const next = el('anim-next');
-        if (next) next.textContent = 'BC2D-' + String((c.nextCode || 0) + 1).padStart(4, '0');
+        const scannedCode = el('anim-scanned-code');
+        if (scannedCode) scannedCode.textContent = c.lastScannedCode || '--';
 
         const rsState = el('rs-state');
         if (rsState) {

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"os"
 	"sync"
 	"testing"
@@ -119,7 +120,7 @@ func (s *simIPC) PrintRequest(operator string, flag int) IPCResult {
 
 	return IPCResult{Success: true, Message: "print requested", Data: map[string]interface{}{
 		"seq":           seq,
-		"labelCode":     "SIM-LABEL",
+		"labelCode":     fmt.Sprintf("SIM-BC2D-%04d", seq),
 		"labelsPrinted": seq,
 		"labelsTotal":   total,
 		"complete":      seq >= total,

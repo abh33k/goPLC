@@ -160,6 +160,9 @@ func TestFullApplyFlow(t *testing.T) {
 	if c.labelsScanned != 1 {
 		t.Fatalf("expected one scanned box, got %d", c.labelsScanned)
 	}
+	if got := c.Snapshot()["lastScannedCode"]; got != b.Code {
+		t.Errorf("expected last scanned code %q, got %v", b.Code, got)
+	}
 	if !c.SetVerification(1, true) {
 		t.Fatal("expected verification target")
 	}
@@ -177,6 +180,34 @@ func TestFullApplyFlow(t *testing.T) {
 	}
 	if len(c.conv.boxes) != 0 {
 		t.Errorf("expected empty belt, got %d boxes", len(c.conv.boxes))
+	}
+}
+
+func TestHeldLabelKeepsPrintCode(t *testing.T) {
+	c, io := newTestCell(fastConfig())
+	makeLabelReady(c, io)
+	c.SetPendingLabelCode("CODE-1")
+
+	io.Outputs[types.OutRobotPickRequest] = true
+	step(c, 1)
+	io.Outputs[types.OutRobotPickRequest] = false
+	step(c, 21)
+	if !c.robot.holdingLabel {
+		t.Fatal("expected robot to hold the first label")
+	}
+
+	// The next print can complete before the first held label is pasted.
+	c.SetPendingLabelCode("CODE-2")
+	c.FeedBox()
+	step(c, 60)
+	io.Outputs[types.OutRobotPasteRequest] = true
+	step(c, 1)
+	io.Outputs[types.OutRobotPasteRequest] = false
+	step(c, 40)
+
+	box := c.conv.boxByID(1)
+	if box == nil || box.Code != "CODE-1" {
+		t.Fatalf("expected first box to receive CODE-1, got %+v", box)
 	}
 }
 
@@ -300,7 +331,7 @@ func TestReset(t *testing.T) {
 		}
 	}
 	snap := c.Snapshot()
-	if snap["boxCount"] != 0 || snap["labelsApplied"] != 0 || snap["labelsRejected"] != 0 {
+	if snap["boxCount"] != 0 || snap["labelsApplied"] != 0 || snap["labelsRejected"] != 0 || snap["lastScannedCode"] != "" {
 		t.Errorf("expected empty cell after reset, got %v", snap)
 	}
 	if c.printer.state != PrinterIdle || c.robot.state != RobotIdle {
