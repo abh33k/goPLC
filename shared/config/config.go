@@ -63,11 +63,17 @@ type IPCConfig struct {
 	Labels       LabelConfig        `yaml:"labels"`
 }
 
+// PLCSimIPCConfig tells the PLC simulator where to reach the IPC server.
+type PLCSimIPCConfig struct {
+	URL string `yaml:"url"`
+}
+
 // PLCSimConfig is the configuration for the PLC simulator
 type PLCSimConfig struct {
 	PLCs     []PLCServerConfig `yaml:"plcs"`
 	HMI      HMIServerConfig   `yaml:"hmi"`
 	Workflow WorkflowConfig    `yaml:"workflow"`
+	IPC      PLCSimIPCConfig   `yaml:"ipc"`
 }
 
 // Config is the top-level configuration

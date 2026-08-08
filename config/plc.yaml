@@ -1,3 +1,6 @@
+ipc:
+  url: "http://localhost:18500"
+
 plcs:
   - id: PLC1
     endpoint: "0.0.0.0"

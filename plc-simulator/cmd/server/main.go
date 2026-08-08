@@ -11,6 +11,7 @@ import (
 	"github.com/abheek/goPLC/plc-simulator/internal/engine"
 	"github.com/abheek/goPLC/plc-simulator/internal/hmi"
 	"github.com/abheek/goPLC/plc-simulator/internal/manager"
+	"github.com/abheek/goPLC/shared/config"
 	"github.com/abheek/goPLC/shared/logging"
 )
 
@@ -20,6 +21,7 @@ func main() {
 	m2Port := flag.Int("m2-port", 4841, "M2 PLC server port")
 	webRoot := flag.String("web-root", ".", "Root directory for static files")
 	logDir := flag.String("log-dir", "applogs", "Application log directory")
+	plcConfig := flag.String("plc-config", "config/plc.yaml", "PLC simulator config file")
 	flag.Parse()
 
 	dailyLog, err := logging.NewDailyFileWriter(*logDir, "plc")
@@ -30,6 +32,13 @@ func main() {
 	log.SetOutput(io.MultiWriter(os.Stdout, dailyLog))
 	log.SetFlags(log.LstdFlags | log.Lshortfile)
 	log.Println("Starting PLC HMI Application...")
+
+	if cfg, err := config.LoadPLCSimConfig(*plcConfig); err == nil && cfg.IPC.URL != "" {
+		if os.Getenv("IPC_BASE_URL") == "" {
+			os.Setenv("IPC_BASE_URL", cfg.IPC.URL)
+			log.Printf("PLC: IPC server URL set from config: %s", cfg.IPC.URL)
+		}
+	}
 
 	mgr := manager.NewManager()
 
