@@ -46,6 +46,14 @@ type Engine struct {
 	// Off by default (manual Feed Box); tests turn it on to run unattended.
 	executeAutoFeed bool
 
+	// feedIntervalMs persists across cycles for engine-driven auto-feed timing.
+	// Default 3000ms. Updated at runtime via the animation controls.
+	feedIntervalMs int
+
+	// printSpeedMs persists across cycles for printer timing. Default 1500ms
+	// (large label) or 900ms (small label). Updated at runtime via controls.
+	printSpeedMs int
+
 	// activeFaults holds the current device fault states keyed by device ID.
 	activeFaults map[string]types.FaultState
 
@@ -162,7 +170,13 @@ func NewEngineWithConfig(plcID string, engineType EngineType, updateRateMs int, 
 	if engineType == EngineTypePLC1 {
 		e.cellCfg = cfg
 		e.cell = cell.New(&e.io, cfg)
+		if cfg.LabelType == "small" {
+			e.printSpeedMs = cfg.PrintSmallMs
+		} else {
+			e.printSpeedMs = cfg.PrintLargeMs
+		}
 	}
+	e.feedIntervalMs = 3000
 	return e
 }
 
@@ -859,6 +873,8 @@ func (e *Engine) panelSnapshot() map[string]interface{} {
 		"labelsPassed":      e.stats.labelsPassed,
 		"labelsRejected":    e.stats.labelsRejected,
 		"autoFeed":          e.executeAutoFeed,
+		"feedIntervalMs":    e.feedIntervalMs,
+		"printSpeedMs":      e.printSpeedMs,
 		"digitalInputs":     e.io.Inputs,
 		"digitalOutputs":    e.io.Outputs,
 		"analogInputs":      e.analog.Inputs,
@@ -1284,6 +1300,24 @@ func (e *Engine) SetExecuteAutoFeed(enabled bool) {
 	e.mu.Unlock()
 }
 
+func (e *Engine) SetFeedSpeed(ms int) {
+	e.mu.Lock()
+	e.feedIntervalMs = ms
+	if e.execute != nil {
+		e.execute.feedIntervalMs = ms
+	}
+	e.mu.Unlock()
+}
+
+func (e *Engine) SetPrintSpeed(ms int) {
+	e.mu.Lock()
+	e.printSpeedMs = ms
+	if e.cell != nil {
+		e.cell.SetPrintSpeed(ms)
+	}
+	e.mu.Unlock()
+}
+
 // StartCycle arms the Execute controller on PLC1 (per-label cell + async IPC)
 // or the time-based countdown on machines without a cell (PLC2).
 func (e *Engine) StartCycle(cycleTimeMs int32) error {
@@ -1407,9 +1441,12 @@ func (e *Engine) startExecute(cycleTimeMs int32) error {
 	for i := range e.io.Outputs {
 		e.io.Outputs[i] = false
 	}
-	feedInterval := 3000
-	if e.cellCfg.BoxSpawnMs < 1000 {
+	feedInterval := e.feedIntervalMs
+	if e.cellCfg.BoxSpawnMs < 1000 && e.cellCfg.BoxSpawnMs < feedInterval {
 		feedInterval = e.cellCfg.BoxSpawnMs
+	}
+	if feedInterval < 100 {
+		feedInterval = 100
 	}
 	ex := e.execute
 	*ex = executeController{
@@ -1418,7 +1455,7 @@ func (e *Engine) startExecute(cycleTimeMs int32) error {
 		labelsTotal:    quantity,
 		feedIntervalMs: feedInterval,
 		feedTimer:      feedInterval,
-		feedTarget:     2,
+		feedTarget:     int(quantity),
 		autoFeed:       e.executeAutoFeed,
 		notify:         true,
 	}

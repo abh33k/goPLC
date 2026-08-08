@@ -363,6 +363,15 @@ func (c *Cell) FeedBox() bool {
 	return true
 }
 
+func (c *Cell) SetPrintSpeed(ms int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if ms < 50 {
+		ms = 50
+	}
+	c.printer.printMs = ms
+}
+
 // SetAutoFeed enables or disables the conveyor's internal box auto-feed. The
 // PLC turns it off during an execute cycle and feeds boxes itself so the belt
 // can drain for cycle completion.

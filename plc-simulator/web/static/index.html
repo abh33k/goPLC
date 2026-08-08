@@ -53,7 +53,7 @@
             padding-bottom: 8px;
             letter-spacing: 0;
         }
-        .animation-canvas-wrap { flex: 1; min-height: 500px; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #111827; border: 1px solid var(--hairline); }
+        .animation-canvas-wrap { flex: 1; min-height: 350px; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #111827; border: 1px solid var(--hairline); }
         .animation-canvas { width: auto; height: auto; max-width: 100%; max-height: 100%; aspect-ratio: 800 / 600; display: block; }
         .animation-status { background: var(--canvas); border: 1px solid var(--hairline); border-radius: 0; padding: 12px; }
         .animation-status .cell-grid { grid-template-columns: repeat(12, 1fr); }
@@ -62,6 +62,23 @@
         .cell-value.cell-value-sm { font-size: 12px; padding-top: 2px; }
         .animation-controls { display: flex; gap: 8px; }
         .animation-controls .btn { flex: 1; }
+
+        .speed-controls { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--hairline); }
+        .speed-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+        .speed-label { font-size: 12px; color: var(--mute); width: 72px; flex-shrink: 0; }
+        .speed-row input[type="range"] { flex: 1; min-width: 0; height: 4px; cursor: pointer; }
+        .speed-value { font-size: 12px; color: var(--ink); font-family: var(--mono); width: 40px; text-align: right; }
+
+        .production-metrics { background: var(--canvas); border: 1px solid var(--hairline); padding: 10px 12px; }
+        .production-metrics h2 { font-size: 13px; font-weight: 700; color: var(--ink); margin-bottom: 8px; letter-spacing: 0; }
+        .metrics-grid { display: grid; gap: 4px 12px; }
+        .metrics-2col { grid-template-columns: repeat(2, 1fr); }
+        .metric { display: flex; flex-direction: column; gap: 1px; }
+        .metric-wide { grid-column: span 2; }
+        .metric-label { font-size: 10px; color: var(--mute); text-transform: uppercase; letter-spacing: 0.5px; }
+        .metric-value { font-size: 14px; font-weight: 700; color: var(--ink); font-family: var(--mono); }
+        .metric-value.ok { color: var(--success); }
+
         .device-panel { margin-top: 16px; background: var(--surface-soft); border: 1px solid var(--hairline); padding: 12px; }
         .device-panel h2 { color: var(--ink); font-size: 14px; font-weight: 700; margin-bottom: 8px; border-bottom: 1px solid var(--hairline); padding-bottom: 8px; letter-spacing: 0; }
         .device-grid { display: flex; flex-direction: column; gap: 4px; }
@@ -273,7 +290,7 @@
         .btn-logout { background: var(--canvas); color: var(--danger); border-color: var(--danger); font-size: 14px; padding: 2px 12px; min-height: 28px; line-height: 1.8; width: auto; display: inline-block; margin-right: 0; }
         .btn-logout:disabled { background: var(--surface-card); color: var(--ash); border-color: var(--hairline); cursor: not-allowed; }
         .btn-row { display: flex; gap: 8px; }
-        .btn-row .btn { flex: 1; font-size: 14px; line-height: 1.6; padding: 4px 12px; min-height: 32px; }
+        .btn-row .btn { flex: 1; font-size: 14px; line-height: 1.8; padding: 10px 16px; min-height: 52px; }
         .btn-stack { display: flex; flex-direction: column; gap: 8px; }
         .btn-stack .btn { width: 100%; }
         .btn-logout:hover:not(:disabled) { background: var(--danger); color: var(--on-dark); }
@@ -401,18 +418,32 @@
                         <div><span class="label">GRIPPER: </span><span class="val-cyan" id="rs-gripper">(--, --)</span></div>
                     </div>
                 </div>
-                <div class="animation-status">
-                    <div class="cell-grid">
-                        <div class="cell-device"><span class="cell-label">ON BELT</span><span class="cell-value" id="anim-onbelt">0</span></div>
-                        <div class="cell-device"><span class="cell-label">BOXES IN</span><span class="cell-value" id="anim-boxesin">0</span></div>
-                        <div class="cell-device"><span class="cell-label">APPLIED</span><span class="cell-value ok" id="anim-applied">0</span></div>
-                        <div class="cell-device"><span class="cell-label">REJECTED</span><span class="cell-value" id="anim-rejected">0</span></div>
-                        <div class="cell-device cell-wide"><span class="cell-label">SCANNED LABELCODE</span><span class="cell-value cell-value-sm" id="anim-scanned-code">--</span></div>
+                <div class="production-metrics">
+                    <h2>[PRODUCTION]</h2>
+                    <div class="metrics-grid metrics-2col">
+                        <div class="metric"><span class="metric-label">PPM</span><span class="metric-value" id="metrics-ppm">0</span></div>
+                        <div class="metric"><span class="metric-label">CYCLE TIME</span><span class="metric-value" id="metrics-cycle-time">--</span></div>
+                        <div class="metric"><span class="metric-label">BOXES IN</span><span class="metric-value" id="anim-boxesin">0</span></div>
+                        <div class="metric"><span class="metric-label">PRINTED / APPLIED</span><span class="metric-value" id="metrics-printed-applied">0/0</span></div>
+                        <div class="metric"><span class="metric-label">REJECTED</span><span class="metric-value" id="anim-rejected">0</span></div>
+                        <div class="metric"><span class="metric-label">LAST SCANNED</span><span class="metric-value" id="anim-scanned-code">--</span></div>
                     </div>
                 </div>
                 <div class="animation-controls">
                     <button id="auto-feed-toggle" class="btn btn-primary" aria-pressed="false" onclick="toggleAutoFeed()">AUTO FEED: OFF</button>
                     <button id="manual-feed-btn" class="btn btn-primary" onclick="m1FeedBox()" disabled>Feed Box</button>
+                </div>
+                <div class="speed-controls">
+                    <div class="speed-row">
+                        <span class="speed-label">Box Feed</span>
+                        <input type="range" id="feed-speed" min="2000" max="5000" step="100" value="3000">
+                        <span class="speed-value" id="feed-speed-label">3.0s</span>
+                    </div>
+                    <div class="speed-row">
+                        <span class="speed-label">Print Speed</span>
+                        <input type="range" id="print-speed" min="500" max="2000" step="100" value="1500">
+                        <span class="speed-value" id="print-speed-label">1.5s</span>
+                    </div>
                 </div>
             </div>
         </div>

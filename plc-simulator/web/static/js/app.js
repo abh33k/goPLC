@@ -26,6 +26,7 @@ document.addEventListener('DOMContentLoaded', () => {
     renderDefaultScreens();
     loadPreset();
     connectWebSocket();
+    setupSpeedControls();
 });
 
 function parseINI(text) {
@@ -175,6 +176,7 @@ function handlePLCUpdate(data) {
     if (data.PLC1) {
         const d = data.PLC1.data || {};
         updateAutoFeedToggle(!!d.autoFeed);
+        updateSpeedControls(d);
         seedDeviceFaults('PLC1', d.activeFaults || {});
         const renderData = Object.assign({}, d, lastCellData ? { cell: lastCellData } : {});
         const resp = { state: data.PLC1.state, data: renderData };
@@ -418,14 +420,15 @@ function renderM1Screen(state, d) {
         case 'LOGGED_IN':
             main.innerHTML = `
                 <h3 style="color: ${color}">SELECT OBD & STATION</h3>
-                <div class="form-group"><label>OBD Code (max 50 chars)</label><input type="text" id="m1-obd" maxlength="50" placeholder="Enter OBD code"></div>
-                <div class="form-group"><label>Workstation</label>
+                <div class="form-group"><label>OBD Code</label><input type="text" id="m1-obd" maxlength="50" placeholder="Enter OBD code"></div>
+                <div style="margin-bottom:12px">
+                    <div style="color:var(--mute);font-size:14px;margin-bottom:6px;font-weight:500">Workstation</div>
                     <div class="station-selector">
                         <button class="station-btn active" onclick="selectStation(this, '51')"><span class="station-num">51</span><span class="station-text">Big Label</span></button>
                         <button class="station-btn" onclick="selectStation(this, '52')"><span class="station-num">52</span><span class="station-text">Small Label</span></button>
                     </div>
                 </div>
-                <button class="btn btn-primary" onclick="m1SelectOBD()">Submit</button>`;
+                <button class="btn btn-primary" onclick="m1SelectOBD()">Select OBD</button>`;
             msg.innerHTML = '';
             msg.className = 'panel-message';
             break;
@@ -460,7 +463,7 @@ function renderM1Screen(state, d) {
         case 'PREPARED':
             main.innerHTML = `
                 <h3 style="color: ${color}">READY TO RUN</h3>
-                <button class="btn btn-success" onclick="startBothCycles()">Start Cycle</button>`;
+                <button class="btn btn-success" onclick="startBothCycles()" style="min-height:108px;padding:20px;font-size:16px;line-height:1.4">Start Cycle</button>`;
             msg.innerHTML = 'Print prepared. Waiting to start cycle...';
             msg.className = 'panel-message info';
             break;
@@ -752,6 +755,41 @@ function toggleAutoFeed() {
     sendAction('PLC1', 'setAutoFeed', { enabled: autoFeedEnabled });
 }
 
+function setupSpeedControls() {
+    var feedSlider = document.getElementById('feed-speed');
+    var printSlider = document.getElementById('print-speed');
+    if (feedSlider) {
+        feedSlider.addEventListener('input', function () {
+            var ms = parseInt(this.value);
+            document.getElementById('feed-speed-label').textContent = (ms / 1000).toFixed(1) + 's';
+            sendAction('PLC1', 'setFeedSpeed', { ms: ms });
+        });
+    }
+    if (printSlider) {
+        printSlider.addEventListener('input', function () {
+            var ms = parseInt(this.value);
+            document.getElementById('print-speed-label').textContent = (ms / 1000).toFixed(1) + 's';
+            sendAction('PLC1', 'setPrintSpeed', { ms: ms });
+        });
+    }
+}
+
+function updateSpeedControls(d) {
+    if (!d) return;
+    var feedSlider = document.getElementById('feed-speed');
+    var feedLabel = document.getElementById('feed-speed-label');
+    if (feedSlider && d.feedIntervalMs) {
+        feedSlider.value = d.feedIntervalMs;
+        if (feedLabel) feedLabel.textContent = (d.feedIntervalMs / 1000).toFixed(1) + 's';
+    }
+    var printSlider = document.getElementById('print-speed');
+    var printLabel = document.getElementById('print-speed-label');
+    if (printSlider && d.printSpeedMs) {
+        printSlider.value = d.printSpeedMs;
+        if (printLabel) printLabel.textContent = (d.printSpeedMs / 1000).toFixed(1) + 's';
+    }
+}
+
 function m1ResetError() {
     sendAction('PLC1', 'resetError');
 }
@@ -812,6 +850,8 @@ function startBothCycles() {
 
     let cell = null;
     let boxes = [];
+    let applyTimestamps = [];
+    let lastAppliedCount = 0;
     let scara = { phase: 'idle', reach: 0.6, angle: 0.3, zDown: false, holdingLabel: false, trackX: ROBOT_X };
     let lastTick = performance.now();
 
@@ -1252,7 +1292,7 @@ function startBothCycles() {
         ctx.fillStyle = '#ffffffaa';
         ctx.font = 'bold 14px monospace';
         ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-        ctx.fillText('FACTORY LABELING LINE - TOP VIEW', 10, 10);
+        
         ctx.fillStyle = '#ffffff99';
         ctx.font = '10px monospace';
         ctx.fillText('INPUT →', 10, BELT_Y - 6);
@@ -1303,16 +1343,46 @@ function startBothCycles() {
 
     function updateAnimStats() {
         const c = cell || {};
-        const onBelt = el('anim-onbelt');
-        if (onBelt) onBelt.textContent = boxes.length;
+        var p = plcData.PLC1 && plcData.PLC1.data;
         const boxesIn = el('anim-boxesin');
         if (boxesIn) boxesIn.textContent = c.boxesIn > 0 ? c.boxesIn : 0;
-        const applied = el('anim-applied');
-        if (applied) applied.textContent = c.labelsApplied > 0 ? c.labelsApplied : 0;
         const rejected = el('anim-rejected');
         if (rejected) rejected.textContent = c.labelsRejected > 0 ? c.labelsRejected : 0;
         const scannedCode = el('anim-scanned-code');
         if (scannedCode) scannedCode.textContent = c.lastScannedCode || '--';
+
+        const applied = c.labelsApplied || 0;
+        if (applied < lastAppliedCount) {
+            applyTimestamps = [];
+            lastAppliedCount = applied;
+        }
+        if (applied > lastAppliedCount) {
+            applyTimestamps.push(performance.now());
+            if (applyTimestamps.length > 10) applyTimestamps.shift();
+            lastAppliedCount = applied;
+        }
+        const ppmEl = el('metrics-ppm');
+        if (ppmEl) {
+            var ppm = 0;
+            if (applyTimestamps.length >= 2) {
+                var recent = applyTimestamps.slice(-2);
+                var elapsedMs = recent[1] - recent[0];
+                ppm = Math.round((1 / elapsedMs) * 60000);
+            }
+            ppmEl.textContent = ppm;
+            ppmEl.style.color = ppm > 0 ? 'var(--success)' : 'var(--ink)';
+        }
+        const cycleTimeEl = el('metrics-cycle-time');
+        if (cycleTimeEl) {
+            var ms = (p && p.elapsedTimeMs) || 0;
+            cycleTimeEl.textContent = ms > 0 ? (ms / 1000).toFixed(1) + 's' : '--';
+        }
+        const printedAppliedEl = el('metrics-printed-applied');
+        if (printedAppliedEl) {
+            var printed = (p && p.labelsPrinted) || 0;
+            var app = c.labelsApplied || 0;
+            printedAppliedEl.textContent = printed + ' / ' + app;
+        }
 
         const rsState = el('rs-state');
         if (rsState) {

@@ -376,6 +376,16 @@ func (s *Server) processAction(msg HMIMessage) PLCResponse {
 		enabled, _ := msg.Data["enabled"].(bool)
 		eng.SetExecuteAutoFeed(enabled)
 
+	case "setFeedSpeed":
+		if ms, ok := msg.Data["ms"].(float64); ok {
+			eng.SetFeedSpeed(int(ms))
+		}
+
+	case "setPrintSpeed":
+		if ms, ok := msg.Data["ms"].(float64); ok {
+			eng.SetPrintSpeed(int(ms))
+		}
+
 	case "injectFault":
 		device, _ := msg.Data["device"].(string)
 		code, _ := msg.Data["code"].(string)
