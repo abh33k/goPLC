@@ -3,6 +3,7 @@ let reconnectAttempts = 0;
 const maxReconnectAttempts = 10;
 let plcData = { PLC1: null, PLC2: null };
 let prevState = { PLC1: '', PLC2: '' };
+let lastCellData = null;
 let selectedStation = '51';
 let pendingPrintCallback = false;
 let autoFeedEnabled = false;
@@ -108,6 +109,10 @@ function connectWebSocket() {
             const data = JSON.parse(event.data);
             if (data.plc && data.success !== undefined) {
                 handleActionResponse(data);
+            } else if (data.type === 'cell') {
+                handleCellUpdate(data);
+            } else if (data.type === 'event') {
+                handleFaultEvent(data);
             } else {
                 handlePLCUpdate(data);
             }
@@ -166,19 +171,23 @@ function showStatus(plc, message, type) {
 
 function handlePLCUpdate(data) {
     if (data.PLC1) {
-        if (data.PLC1.data) updateAutoFeedToggle(!!data.PLC1.data.autoFeed);
-        const cellData = data.PLC1.data && data.PLC1.data.cell;
-        if (cellData && window.setAnimCell) window.setAnimCell(cellData);
+        const d = data.PLC1.data || {};
+        updateAutoFeedToggle(!!d.autoFeed);
+        seedDeviceFaults('PLC1', d.activeFaults || {});
+        const renderData = Object.assign({}, d, lastCellData ? { cell: lastCellData } : {});
+        const resp = { state: data.PLC1.state, data: renderData };
         const changed = data.PLC1.state !== prevState.PLC1;
         plcData.PLC1 = data.PLC1;
         if (changed) {
             prevState.PLC1 = data.PLC1.state;
-            updateM1Panel(data.PLC1);
+            updateM1Panel(resp);
         } else {
-            updateM1Dynamic(data.PLC1);
+            updateM1Dynamic(resp);
         }
     }
     if (data.PLC2) {
+        const d = data.PLC2.data || {};
+        seedDeviceFaults('PLC2', d.activeFaults || {});
         const changed = data.PLC2.state !== prevState.PLC2;
         plcData.PLC2 = data.PLC2;
         if (changed) {
@@ -188,10 +197,49 @@ function handlePLCUpdate(data) {
             updateM2Dynamic(data.PLC2);
         }
     }
-    if (data.PLC1 && data.PLC1.data) {
-        renderDeviceFaults(data.PLC1.data.activeFaults || {});
+    updateEstopButton();
+}
+
+// handleCellUpdate consumes the high-frequency animation frames (type "cell").
+// It caches the latest conveyor snapshot so the low-frequency panel render can
+// keep the RUNNING PRINTER/ROBOT readouts populated between panel frames.
+function handleCellUpdate(data) {
+    const d = data.PLC1 && data.PLC1.data;
+    if (!d) return;
+    lastCellData = d.cell || lastCellData;
+    updateAutoFeedToggle(!!d.autoFeed);
+    if (lastCellData && window.setAnimCell) window.setAnimCell(lastCellData);
+}
+
+// handleFaultEvent consumes the event-channel pushes (type "event") that fire
+// on device fault changes, keeping the fault panel in sync without waiting for
+// a panel frame.
+let deviceFaults = { PLC1: {}, PLC2: {} };
+let deviceFaultsInitialized = false;
+
+function handleFaultEvent(data) {
+    const evt = data.PLC1 || data.PLC2;
+    if (!evt) return;
+    const key = evt.plc === 'PLC2' ? 'PLC2' : 'PLC1';
+    seedDeviceFaults(key, (evt.data && evt.data.activeFaults) || {});
+    if (plcData[key]) {
+        plcData[key].state = evt.state;
+        plcData[key].data = Object.assign({}, plcData[key].data, evt.data);
+        prevState[key] = evt.state;
     }
     updateEstopButton();
+}
+
+function seedDeviceFaults(plc, activeFaults) {
+    deviceFaults[plc] = activeFaults;
+    if (!deviceFaultsInitialized) {
+        deviceFaultsInitialized = true;
+        renderAllDeviceFaults();
+    }
+}
+
+function renderAllDeviceFaults() {
+    renderDeviceFaults(Object.assign({}, deviceFaults.PLC1, deviceFaults.PLC2));
 }
 
 // --- Device Fault Panel ---

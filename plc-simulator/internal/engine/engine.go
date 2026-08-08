@@ -91,6 +91,8 @@ type executeController struct {
 	awaitingAcknowledgement bool
 
 	lastApplied  int32
+	lastScanned  int32
+	lastPassed   int32
 	lastRejected int32
 	complete     bool
 
@@ -201,6 +203,7 @@ func (e *Engine) InjectFault(device string, code string) {
 		if e.cell != nil {
 			e.cell.ClearFaultOverrides(deviceID)
 		}
+		e.notifyUpdate()
 		return
 	}
 	e.activeFaults[device] = types.FaultState{
@@ -216,6 +219,7 @@ func (e *Engine) InjectFault(device string, code string) {
 		deviceID := types.DeviceID(device)
 		e.cell.ApplyFaultOverrides(deviceID, types.FaultCode(code))
 	}
+	e.notifyUpdate()
 }
 
 // ClearFault removes the active fault for the named device.
@@ -253,6 +257,7 @@ func (e *Engine) ClearFault(device string) {
 	if e.cell != nil {
 		e.cell.ClearFaultOverrides(deviceID)
 	}
+	e.notifyUpdate()
 }
 
 // ClearAllFaults clears every active device fault.
@@ -264,6 +269,7 @@ func (e *Engine) ClearAllFaults() {
 	if e.cell != nil {
 		e.cell.ClearAllFaultOverrides()
 	}
+	e.notifyUpdate()
 }
 
 // GetActiveFaults returns all currently active device faults.
@@ -396,13 +402,14 @@ func (e *Engine) SetVerificationCallback(fn func(boxID int, passed bool)) {
 }
 
 // VerifyScannedBox makes M2 responsible for every box that crosses its
-// scanner while keeping the IPC request asynchronous.
-func (e *Engine) VerifyScannedBox(operator string, scan cell.ScanEvent) {
+// scanner while keeping the IPC request asynchronous. The verification IPC
+// call is attributed to M2's own operator/session.
+func (e *Engine) VerifyScannedBox(scan cell.ScanEvent) {
 	code := scan.BC2D
 	if !scan.ReadOK {
 		code = ""
 	}
-	e.postVerifyForBox(operator, scan.BoxID, code)
+	e.postVerifyForBox(e.operatorName(), scan.BoxID, code)
 }
 
 func (e *Engine) scanCycle() {
@@ -689,8 +696,11 @@ func (e *Engine) executeTick() {
 	passed := c.Passed()
 	rejected := c.Rejected()
 	e.state.QuantityCompleted = int32(passed)
-	if int32(applied) != ex.lastApplied || int32(rejected) != ex.lastRejected {
+	if int32(applied) != ex.lastApplied || int32(scanned) != ex.lastScanned ||
+		int32(passed) != ex.lastPassed || int32(rejected) != ex.lastRejected {
 		ex.lastApplied = int32(applied)
+		ex.lastScanned = int32(scanned)
+		ex.lastPassed = int32(passed)
 		ex.lastRejected = int32(rejected)
 		notify = true
 	}
@@ -724,7 +734,7 @@ func (e *Engine) executeTick() {
 	if m2 := e.GetM2Engine(); m2 != nil {
 		for _, scan := range scanEvents {
 			log.Printf("PLC CELL → scan boxID=%d code=%s readOK=%v", scan.BoxID, scan.BC2D, scan.ReadOK)
-			m2.VerifyScannedBox(op, scan)
+			m2.VerifyScannedBox(scan)
 		}
 	}
 	if notify {
@@ -754,6 +764,31 @@ func (e *Engine) notifyUpdate() {
 }
 
 func (e *Engine) GetSnapshot() map[string]interface{} {
+	data := e.panelSnapshot()
+	if e.cell != nil {
+		data["cell"] = e.cell.Snapshot()
+	}
+	return data
+}
+
+// GetPanelSnapshot returns the operator-panel state without the cell animation
+// data. Used by the HMI server for the low-frequency panel refresh.
+func (e *Engine) GetPanelSnapshot() map[string]interface{} {
+	return e.panelSnapshot()
+}
+
+// GetCellSnapshot returns the conveyor animation snapshot, or nil when the
+// engine has no cell. Used by the HMI server for the high-frequency frames.
+func (e *Engine) GetCellSnapshot() map[string]interface{} {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if e.cell == nil {
+		return nil
+	}
+	return e.cell.Snapshot()
+}
+
+func (e *Engine) panelSnapshot() map[string]interface{} {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 
@@ -790,9 +825,6 @@ func (e *Engine) GetSnapshot() map[string]interface{} {
 		"analogInputs":      e.analog.Inputs,
 		"lastUpdate":        e.state.LastUpdate,
 		"activeFaults":      e.activeFaults,
-	}
-	if e.cell != nil {
-		data["cell"] = e.cell.Snapshot()
 	}
 	return data
 }

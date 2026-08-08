@@ -6,10 +6,12 @@ import (
 	"log"
 	"net/http"
 	"path/filepath"
+	"sort"
 	"sync"
 	"time"
 
 	"github.com/abheek/goPLC/plc-simulator/internal/manager"
+	"github.com/abheek/goPLC/shared/types"
 	"github.com/gorilla/websocket"
 )
 
@@ -24,14 +26,25 @@ func (cw *connWriter) WriteMessage(msgType int, data []byte) error {
 	return cw.conn.WriteMessage(msgType, data)
 }
 
+// UpdateMessage is the discriminated message pushed over the WebSocket.
+// Type is one of "panel" (operator panels, 200ms), "cell" (animation, 50ms),
+// or "event" (fault changes, pushed immediately).
+type UpdateMessage struct {
+	Type string        `json:"type"`
+	PLC1 *PLCResponse `json:"PLC1,omitempty"`
+	PLC2 *PLCResponse `json:"PLC2,omitempty"`
+}
+
 type Server struct {
-	mgr      *manager.Manager
-	port     int
-	webRoot  string
-	clients  map[*connWriter]bool
-	upgrader websocket.Upgrader
-	mu       sync.RWMutex
-	stopChan chan struct{}
+	mgr           *manager.Manager
+	port          int
+	webRoot       string
+	clients       map[*connWriter]bool
+	upgrader      websocket.Upgrader
+	mu            sync.RWMutex
+	stopChan      chan struct{}
+	evtMu         sync.Mutex
+	faultSignals  map[string]string
 }
 
 type HMIMessage struct {
@@ -46,11 +59,6 @@ type PLCResponse struct {
 	State   string                 `json:"state"`
 	Data    map[string]interface{} `json:"data,omitempty"`
 	Error   string                 `json:"error,omitempty"`
-}
-
-type BroadcastMessage struct {
-	PLC1 *PLCResponse `json:"PLC1"`
-	PLC2 *PLCResponse `json:"PLC2"`
 }
 
 func NewServer(mgr *manager.Manager, port int, webRoot string) *Server {
@@ -68,6 +76,7 @@ func NewServer(mgr *manager.Manager, port int, webRoot string) *Server {
 			},
 		},
 		stopChan: make(chan struct{}),
+		faultSignals: make(map[string]string),
 	}
 }
 
@@ -82,6 +91,15 @@ func (s *Server) Start() error {
 
 	addr := fmt.Sprintf(":%d", s.port)
 	log.Printf("HMI server starting on http://localhost%s", addr)
+
+	// Wire engine updates to the event channel so fault changes are pushed to
+	// clients immediately instead of waiting for the next panel frame.
+	if m1 := s.mgr.GetM1(); m1 != nil {
+		m1.OnUpdate(s.handleEngineUpdate)
+	}
+	if m2 := s.mgr.GetM2(); m2 != nil {
+		m2.OnUpdate(s.handleEngineUpdate)
+	}
 
 	go func() {
 		if err := http.ListenAndServe(addr, nil); err != nil && err != http.ErrServerClosed {
@@ -117,7 +135,7 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	log.Printf("WebSocket client connected: %s", conn.RemoteAddr())
 
-	msg := s.getStateUpdate()
+	msg := s.getPanelUpdate()
 	respBytes, _ := json.Marshal(msg)
 	cw.WriteMessage(websocket.TextMessage, respBytes)
 
@@ -161,17 +179,22 @@ func (s *Server) handleWebSocketMessages(cw *connWriter) {
 }
 
 func (s *Server) sendPeriodicUpdates(cw *connWriter) {
-	// Stream often enough for the browser to interpolate continuous conveyor
-	// motion without making the animation depend on sparse half-second frames.
-	ticker := time.NewTicker(50 * time.Millisecond)
-	defer ticker.Stop()
+	// Animation frames stream fast enough for the browser to interpolate the
+	// continuous conveyor; operator panel frames refresh at a lower rate; fault
+	// changes arrive out-of-band through the event channel.
+	cellTicker := time.NewTicker(50 * time.Millisecond)
+	panelTicker := time.NewTicker(200 * time.Millisecond)
+	defer cellTicker.Stop()
+	defer panelTicker.Stop()
 
 	for {
 		select {
-		case <-ticker.C:
-			msg := s.getStateUpdate()
-			respBytes, _ := json.Marshal(msg)
-			if err := cw.WriteMessage(websocket.TextMessage, respBytes); err != nil {
+		case <-cellTicker.C:
+			if err := s.writeUpdate(cw, s.getCellUpdate()); err != nil {
+				return
+			}
+		case <-panelTicker.C:
+			if err := s.writeUpdate(cw, s.getPanelUpdate()); err != nil {
 				return
 			}
 		case <-s.stopChan:
@@ -180,8 +203,13 @@ func (s *Server) sendPeriodicUpdates(cw *connWriter) {
 	}
 }
 
-func (s *Server) getStateUpdate() BroadcastMessage {
-	msg := BroadcastMessage{}
+func (s *Server) writeUpdate(cw *connWriter, msg UpdateMessage) error {
+	respBytes, _ := json.Marshal(msg)
+	return cw.WriteMessage(websocket.TextMessage, respBytes)
+}
+
+func (s *Server) getPanelUpdate() UpdateMessage {
+	msg := UpdateMessage{Type: "panel"}
 
 	m1 := s.mgr.GetM1()
 	m2 := s.mgr.GetM2()
@@ -191,7 +219,7 @@ func (s *Server) getStateUpdate() BroadcastMessage {
 			Success: true,
 			PLC:     "PLC1",
 			State:   m1.GetCurrentState(),
-			Data:    m1.GetSnapshot(),
+			Data:    m1.GetPanelSnapshot(),
 		}
 	}
 
@@ -200,11 +228,70 @@ func (s *Server) getStateUpdate() BroadcastMessage {
 			Success: true,
 			PLC:     "PLC2",
 			State:   m2.GetCurrentState(),
-			Data:    m2.GetSnapshot(),
+			Data:    m2.GetPanelSnapshot(),
 		}
 	}
 
 	return msg
+}
+
+func (s *Server) getCellUpdate() UpdateMessage {
+	msg := UpdateMessage{Type: "cell"}
+
+	if m1 := s.mgr.GetM1(); m1 != nil {
+		data := m1.GetPanelSnapshot()
+		data["cell"] = m1.GetCellSnapshot()
+		msg.PLC1 = &PLCResponse{
+			Success: true,
+			PLC:     "PLC1",
+			State:   m1.GetCurrentState(),
+			Data:    data,
+		}
+	}
+
+	return msg
+}
+
+func (s *Server) handleEngineUpdate(state string, data map[string]interface{}) {
+	plcID, _ := data["plcID"].(string)
+	sig := faultSignature(state, data)
+
+	s.evtMu.Lock()
+	if s.faultSignals[plcID] == sig {
+		s.evtMu.Unlock()
+		return
+	}
+	s.faultSignals[plcID] = sig
+	s.evtMu.Unlock()
+
+	evt := &PLCResponse{
+		Success: true,
+		PLC:     plcID,
+		State:   state,
+		Data: map[string]interface{}{
+			"activeFaults": data["activeFaults"],
+			"fault":        data["fault"],
+			"faultType":    data["faultType"],
+		},
+	}
+	msg := UpdateMessage{Type: "event"}
+	if plcID == "PLC2" {
+		msg.PLC2 = evt
+	} else {
+		msg.PLC1 = evt
+	}
+	s.broadcast(msg)
+}
+
+func (s *Server) broadcast(msg UpdateMessage) {
+	respBytes, _ := json.Marshal(msg)
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for cw := range s.clients {
+		if err := cw.WriteMessage(websocket.TextMessage, respBytes); err != nil {
+			log.Printf("WebSocket write error: %v", err)
+		}
+	}
 }
 
 func (s *Server) processAction(msg HMIMessage) PLCResponse {
@@ -361,7 +448,7 @@ func (s *Server) stateFor(plcID string) string {
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
-	msg := s.getStateUpdate()
+	msg := s.getPanelUpdate()
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(msg)
 }
@@ -381,4 +468,23 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	resp := s.processAction(msg)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(resp)
+}
+
+// faultSignature renders a stable string for the fault-relevant subset of a
+// snapshot so the event channel only broadcasts on actual changes.
+func faultSignature(state string, data map[string]interface{}) string {
+	sig := state
+	if faults, ok := data["activeFaults"].(map[string]types.FaultState); ok {
+		devices := make([]string, 0, len(faults))
+		for device := range faults {
+			devices = append(devices, device)
+		}
+		sort.Strings(devices)
+		for _, device := range devices {
+			fs := faults[device]
+			sig += fmt.Sprintf("|%s:%s:%s", device, fs.Code, fs.Description)
+		}
+	}
+	faultType, _ := data["faultType"].(string)
+	return sig + "|ft=" + faultType
 }

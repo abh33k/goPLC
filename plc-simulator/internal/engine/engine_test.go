@@ -489,9 +489,59 @@ func TestExecuteCycleCompletesQuantity(t *testing.T) {
 	if !reflect.DeepEqual(flags, []int{1, 1}) {
 		t.Errorf("Expected print flags [1 1], got %v", flags)
 	}
-	if verifies := sim.verifiesFor("admin"); len(verifies) != 2 {
-		t.Errorf("Expected one IPC verification per box, got %d (%v)", len(verifies), verifies)
+	if verifies := sim.verifiesFor("op2"); len(verifies) != 2 {
+		t.Errorf("Expected one IPC verification per box under M2's operator, got %d (%v)", len(verifies), verifies)
 	}
+	if verifies := sim.verifiesFor("admin"); len(verifies) != 0 {
+		t.Errorf("Expected no verifications under M1's operator, got %d (%v)", len(verifies), verifies)
+	}
+	if prepares := sim.preparesFor("op2"); len(prepares) != 1 {
+		t.Errorf("Expected PrepareVerify under M2's operator, got %d (%v)", len(prepares), prepares)
+	}
+	if prepares := sim.preparesFor("admin"); len(prepares) != 0 {
+		t.Errorf("Expected no PrepareVerify under M1's operator, got %d (%v)", len(prepares), prepares)
+	}
+}
+
+// TestM2StatsLiveMidCycle asserts that M2's scanned/passed counters reach
+// their final values while the cycle is still running, not only at belt-drain.
+// This guards against the counter-notify gap where per-box apply syncs arrive
+// a beat before the box scans.
+func TestM2StatsLiveMidCycle(t *testing.T) {
+	m1, m2 := newFastM1Pair(t)
+	sim.reset()
+	prepareM1Pair(t, m1, m2)
+	sim.setTotal("admin", 2)
+	m1.SetExecuteAutoFeed(true)
+
+	if err := m1.StartCycle(0); err != nil {
+		t.Fatalf("StartCycle failed: %v", err)
+	}
+	if err := m2.StartMirrorCycle(); err != nil {
+		t.Fatalf("M2 StartMirrorCycle failed: %v", err)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	sawLive := false
+	for time.Now().Before(deadline) {
+		_, scanned, passed, _ := m2.GetExecuteStats()
+		if scanned == 2 && passed == 2 &&
+			m2.GetCurrentState() == "RUNNING" && m1.cell.BoxCount() > 0 {
+			sawLive = true
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !sawLive {
+		t.Error("M2 did not observe final scanned/passed counters while RUNNING with boxes on the belt (lag-by-1 bug)")
+	}
+
+	m1.SetExecuteAutoFeed(false)
+	waitForState(t, m2, "CYCLE_COMPLETED", 5*time.Second)
+	if err := m2.AcknowledgeCompletion(); err != nil {
+		t.Fatalf("M2 AcknowledgeCompletion failed: %v", err)
+	}
+	waitForState(t, m1, "CYCLE_COMPLETED", time.Second)
 }
 
 // TestExecutePickFaultReprint checks that a robot pick error latches a fault
