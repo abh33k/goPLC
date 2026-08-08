@@ -213,7 +213,8 @@ function handleCellUpdate(data) {
 
 // handleFaultEvent consumes the event-channel pushes (type "event") that fire
 // on device fault changes, keeping the fault panel in sync without waiting for
-// a panel frame.
+// a panel frame. Events are fault-only: they never change the panel's state or
+// prevState, so state transitions still render through the panel refresh diff.
 let deviceFaults = { PLC1: {}, PLC2: {} };
 let deviceFaultsInitialized = false;
 
@@ -223,9 +224,7 @@ function handleFaultEvent(data) {
     const key = evt.plc === 'PLC2' ? 'PLC2' : 'PLC1';
     seedDeviceFaults(key, (evt.data && evt.data.activeFaults) || {});
     if (plcData[key]) {
-        plcData[key].state = evt.state;
         plcData[key].data = Object.assign({}, plcData[key].data, evt.data);
-        prevState[key] = evt.state;
     }
     updateEstopButton();
 }

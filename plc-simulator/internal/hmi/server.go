@@ -254,7 +254,7 @@ func (s *Server) getCellUpdate() UpdateMessage {
 
 func (s *Server) handleEngineUpdate(state string, data map[string]interface{}) {
 	plcID, _ := data["plcID"].(string)
-	sig := faultSignature(state, data)
+	sig := faultSignature(data)
 
 	s.evtMu.Lock()
 	if s.faultSignals[plcID] == sig {
@@ -471,9 +471,11 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 }
 
 // faultSignature renders a stable string for the fault-relevant subset of a
-// snapshot so the event channel only broadcasts on actual changes.
-func faultSignature(state string, data map[string]interface{}) string {
-	sig := state
+// snapshot so the event channel only broadcasts on actual fault changes.
+// State is deliberately excluded: state transitions flow through the panel
+// refresh, and only fault changes should push an event.
+func faultSignature(data map[string]interface{}) string {
+	sig := ""
 	if faults, ok := data["activeFaults"].(map[string]types.FaultState); ok {
 		devices := make([]string, 0, len(faults))
 		for device := range faults {
