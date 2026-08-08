@@ -296,6 +296,12 @@ func TestFeedBox(t *testing.T) {
 	if got := c.Snapshot()["boxCount"]; got != 1 {
 		t.Errorf("expected 1 box after FeedBox, got %v", got)
 	}
+	if got := c.BoxesIn(); got != 1 {
+		t.Errorf("expected 1 box in after FeedBox, got %v", got)
+	}
+	if got := c.Snapshot()["boxesIn"]; got != 1 {
+		t.Errorf("expected boxesIn snapshot of 1, got %v", got)
+	}
 }
 
 func TestAutoSpawn(t *testing.T) {
@@ -331,8 +337,11 @@ func TestReset(t *testing.T) {
 		}
 	}
 	snap := c.Snapshot()
-	if snap["boxCount"] != 0 || snap["labelsApplied"] != 0 || snap["labelsRejected"] != 0 || snap["lastScannedCode"] != "" {
+	if snap["boxCount"] != 0 || snap["boxesIn"] != 0 || snap["labelsApplied"] != 0 || snap["labelsRejected"] != 0 || snap["lastScannedCode"] != "" {
 		t.Errorf("expected empty cell after reset, got %v", snap)
+	}
+	if c.BoxesIn() != 0 {
+		t.Errorf("expected boxesIn reset to 0, got %d", c.BoxesIn())
 	}
 	if c.printer.state != PrinterIdle || c.robot.state != RobotIdle {
 		t.Error("expected devices idle after reset")

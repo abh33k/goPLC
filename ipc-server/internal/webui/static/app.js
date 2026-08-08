@@ -107,7 +107,7 @@
         }
         var html = '<table class="batches-table"><thead><tr>' +
             '<th></th><th>OBD</th><th>BCID</th><th>MAT</th><th>LOT</th>' +
-            '<th>QTY</th><th>Files</th><th>Verified</th><th>Status</th><th style="width:120px">Close</th></tr></thead><tbody>';
+            '<th>QTY</th><th>Files</th><th>Printed</th><th>Verified</th><th>Status</th><th style="width:120px">Close</th></tr></thead><tbody>';
         batches.forEach(function (batch) {
             var verified = batch.labels_verified + '/' + batch.labels_total;
             var complete = batch.labels_total > 0 && batch.labels_verified >= batch.labels_total;
@@ -122,6 +122,7 @@
                 '<td>' + escapeHtml(batch.lot) + '</td>' +
                 '<td>' + escapeHtml(batch.quantity) + '</td>' +
                 '<td>' + escapeHtml(batch.downloaded_files) + '</td>' +
+                '<td class="num">' + escapeHtml(batch.labels_printed) + '</td>' +
                 '<td class="num">' + escapeHtml(verified) + '</td>' +
                 '<td>' + status + '</td>' +
                 '<td><button class="batch-complete-btn' + disabled + '" onclick="completeBatch(\'' + escapeHtml(batch.obd) + '\',\'' + escapeHtml(batch.bcid) + '\',this)"' + disabled + '>Confirm &amp; Close</button></td>' +
@@ -202,10 +203,11 @@
             .then(function (r) { return r.json(); })
             .then(function (data) {
                 var details = data.details || [];
-                var html = '<tr class="batch-detail-row"><td colspan="9"><table class="batch-detail-table">' +
-                    '<thead><tr><th>Seq</th><th>BC2D</th><th>Verified</th><th>Verified At</th></tr></thead><tbody>';
+                var html = '<tr class="batch-detail-row"><td colspan="11"><table class="batch-detail-table">' +
+                    '<thead><tr><th>Seq</th><th>BC2D</th><th>Prints</th><th>Verified</th><th>Verified At</th></tr></thead><tbody>';
                 details.forEach(function (detail) {
                     html += '<tr><td>' + escapeHtml(detail.seq) + '</td><td>' + escapeHtml(detail.label_code) + '</td>' +
+                        '<td>' + escapeHtml(detail.prints) + '</td>' +
                         '<td>' + (detail.verified ? '<span class="badge-complete">Yes</span>' : '<span class="badge-progress">No</span>') + '</td>' +
                         '<td>' + escapeHtml(detail.verified_at || '---') + '</td></tr>';
                 });

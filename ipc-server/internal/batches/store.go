@@ -37,6 +37,7 @@ type Summary struct {
 type Detail struct {
 	Seq        int        `json:"seq"`
 	LabelCode  string     `json:"label_code"`
+	Prints     int        `json:"prints"`
 	Verified   bool       `json:"verified"`
 	VerifiedAt *time.Time `json:"verified_at,omitempty"`
 }
@@ -51,8 +52,25 @@ type verificationFile struct {
 
 type printFile struct {
 	Entries []struct {
-		SEQ int `json:"seq"`
+		SEQ    int `json:"seq"`
+		Prints int `json:"prints"`
 	} `json:"entries"`
+}
+
+func printCounts(dir, bcid string) map[int]int {
+	counts := map[int]int{}
+	printsData, err := os.ReadFile(filepath.Join(dir, bcid+".prints.json"))
+	if err != nil {
+		return counts
+	}
+	var prints printFile
+	if json.Unmarshal(printsData, &prints) != nil {
+		return counts
+	}
+	for _, entry := range prints.Entries {
+		counts[entry.SEQ] = entry.Prints
+	}
+	return counts
 }
 
 func WriteManifest(root string, manifest Manifest) error {
@@ -182,9 +200,11 @@ func Details(root, obd, bcid string) ([]Detail, error) {
 	}
 
 	details := make([]Detail, 0, len(codes))
+	prints := printCounts(dir, bcid)
 	for i, code := range codes {
+		seq := i + 1
 		state := verified[code]
-		details = append(details, Detail{Seq: i + 1, LabelCode: code, Verified: state.value, VerifiedAt: state.at})
+		details = append(details, Detail{Seq: seq, LabelCode: code, Prints: prints[seq], Verified: state.value, VerifiedAt: state.at})
 	}
 	return details, nil
 }
@@ -207,12 +227,8 @@ func readSummary(root, obd, bcid string) (Summary, error) {
 	}
 
 	printed := 0
-	printsData, err := os.ReadFile(filepath.Join(dir, bcid+".prints.json"))
-	if err == nil {
-		var prints printFile
-		if json.Unmarshal(printsData, &prints) == nil {
-			printed = len(prints.Entries)
-		}
+	for _, count := range printCounts(dir, bcid) {
+		printed += count
 	}
 
 	return Summary{

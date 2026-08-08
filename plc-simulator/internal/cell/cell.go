@@ -287,6 +287,14 @@ func (c *Cell) BoxCount() int {
 	return len(c.conv.boxes)
 }
 
+// BoxesIn returns the cumulative number of boxes that entered the belt this
+// cycle, including those that have already cleared the line.
+func (c *Cell) BoxesIn() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.conv.boxesIn
+}
+
 // ScannerCode returns the code of the box currently at the scanner station,
 // or "" when no box is there.
 func (c *Cell) ScannerCode() string {
@@ -415,6 +423,7 @@ func (c *Cell) Snapshot() map[string]interface{} {
 		},
 		"boxes":           boxes,
 		"boxCount":        len(c.conv.boxes),
+		"boxesIn":         c.conv.boxesIn,
 		"inPosition":      inPos != nil,
 		"atScanner":       atScan != nil,
 		"labelsApplied":   c.labelsApplied,

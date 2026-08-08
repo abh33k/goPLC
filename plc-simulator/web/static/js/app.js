@@ -1234,6 +1234,8 @@ function startBothCycles() {
         const c = cell || {};
         const onBelt = el('anim-onbelt');
         if (onBelt) onBelt.textContent = boxes.length;
+        const boxesIn = el('anim-boxesin');
+        if (boxesIn) boxesIn.textContent = c.boxesIn > 0 ? c.boxesIn : 0;
         const applied = el('anim-applied');
         if (applied) applied.textContent = c.labelsApplied > 0 ? c.labelsApplied : 0;
         const rejected = el('anim-rejected');

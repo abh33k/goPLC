@@ -6,6 +6,7 @@ package cell
 type Conveyor struct {
 	boxes      []*Box
 	nextID     int
+	boxesIn    int
 	spawnTimer int
 	autoFeed   bool
 	cfg        Config
@@ -50,6 +51,7 @@ type BoxEvent struct {
 func (c *Conveyor) reset(cfg Config) {
 	c.boxes = nil
 	c.nextID = 1
+	c.boxesIn = 0
 	c.spawnTimer = cfg.BoxSpawnMs
 	c.autoFeed = true
 	c.cfg = cfg
@@ -58,6 +60,7 @@ func (c *Conveyor) reset(cfg Config) {
 func (c *Conveyor) spawn() {
 	c.boxes = append(c.boxes, &Box{ID: c.nextID, Phase: BoxSpawning})
 	c.nextID++
+	c.boxesIn++
 }
 
 // canSpawn enforces a minimum gap so boxes do not overlap on the belt.

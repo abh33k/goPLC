@@ -10,7 +10,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/abheek/goPLC/ipc-server/internal/batches"
 	"github.com/abheek/goPLC/ipc-server/internal/bridge"
 	"github.com/abheek/goPLC/ipc-server/internal/session"
 	"github.com/abheek/goPLC/ipc-server/internal/verification"
@@ -361,6 +363,14 @@ func TestPrintRequestContract(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(batchDir, "label-1.prn"), []byte("^XA^XZ"), 0644); err != nil {
 		t.Fatal(err)
 	}
+	if err := batches.WriteManifest(root, batches.Manifest{
+		OBD:             "OBD-PRINT",
+		BCID:            "BCID-PRINT",
+		DownloadedAt:    time.Now(),
+		DownloadedFiles: []string{"BCID-PRINT.lbl", "label-1.prn"},
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	status, response := requestJSON(t, PrintRequest, map[string]interface{}{"OPERATOR": "alice", "FLAG": 1})
 	if status.Code != http.StatusOK || response["success"] != true {
@@ -381,6 +391,22 @@ func TestPrintRequestContract(t *testing.T) {
 	}
 	if len(counts) != 1 || counts[0].SEQ != 1 || counts[0].Prints != 2 {
 		t.Fatalf("unexpected print counts: %#v", counts)
+	}
+
+	summaries, err := batches.List(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(summaries) != 1 || summaries[0].LabelsPrinted != 2 {
+		t.Fatalf("unexpected batch summaries: %#v", summaries)
+	}
+
+	details, err := batches.Details(root, "OBD-PRINT", "BCID-PRINT")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(details) != 2 || details[0].Seq != 1 || details[0].Prints != 2 || details[1].Seq != 2 || details[1].Prints != 0 {
+		t.Fatalf("unexpected batch details: %#v", details)
 	}
 
 	status, response = requestJSON(t, PrintRequest, map[string]interface{}{"OPERATOR": "alice", "FLAG": 1})

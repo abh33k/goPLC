@@ -41,7 +41,7 @@
         .container { max-width: 1400px; margin: 0 auto; padding: 24px 16px; }
         .main-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; min-height: calc(100vh - 120px); }
         .plc-screens { display: flex; flex-direction: column; overflow-y: auto; }
-        .plc-screens .plc-panels { width: 125%; gap: 12.5px; transform: scale(0.8); transform-origin: top left; margin-bottom: 0; }
+        .plc-screens .plc-panels { width: 100%; gap: 2px; margin-bottom: 0; }
         .plc-screens .plc-panel { flex: 1 1 0; width: auto; min-width: 0; }
         .animation-panel { display: flex; flex-direction: column; gap: 12px; background: var(--surface-soft); border: 1px solid var(--hairline); border-radius: 0; padding: 12px; overflow-y: auto; }
         .animation-panel h2 {
@@ -56,7 +56,10 @@
         .animation-canvas-wrap { flex: 1; min-height: 500px; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #111827; border: 1px solid var(--hairline); }
         .animation-canvas { width: auto; height: auto; max-width: 100%; max-height: 100%; aspect-ratio: 800 / 600; display: block; }
         .animation-status { background: var(--canvas); border: 1px solid var(--hairline); border-radius: 0; padding: 12px; }
-        .animation-status .cell-grid { grid-template-columns: repeat(4, 1fr); }
+        .animation-status .cell-grid { grid-template-columns: repeat(12, 1fr); }
+        .animation-status .cell-grid .cell-device { grid-column: span 2; }
+        .animation-status .cell-grid .cell-device.cell-wide { grid-column: span 4; }
+        .cell-value.cell-value-sm { font-size: 12px; padding-top: 2px; }
         .animation-controls { display: flex; gap: 8px; }
         .animation-controls .btn { flex: 1; }
         .device-panel { margin-top: 16px; background: var(--surface-soft); border: 1px solid var(--hairline); padding: 12px; }
@@ -331,7 +334,7 @@
         @media (max-width: 768px) {
             .plc-panels { flex-direction: column; }
             .plc-panel { width: 100%; }
-            .plc-screens .plc-panels { width: 100%; gap: 12px; transform: none; }
+            .plc-screens .plc-panels { width: 100%; gap: 2px; }
             .plc-screens .plc-panel { flex: none; width: 100%; }
             .container { padding: 16px 8px; }
             .main-layout { display: block; }
@@ -401,9 +404,10 @@
                 <div class="animation-status">
                     <div class="cell-grid">
                         <div class="cell-device"><span class="cell-label">ON BELT</span><span class="cell-value" id="anim-onbelt">0</span></div>
+                        <div class="cell-device"><span class="cell-label">BOXES IN</span><span class="cell-value" id="anim-boxesin">0</span></div>
                         <div class="cell-device"><span class="cell-label">APPLIED</span><span class="cell-value ok" id="anim-applied">0</span></div>
                         <div class="cell-device"><span class="cell-label">REJECTED</span><span class="cell-value" id="anim-rejected">0</span></div>
-                        <div class="cell-device"><span class="cell-label">SCANNED LABELCODE</span><span class="cell-value" id="anim-scanned-code">--</span></div>
+                        <div class="cell-device cell-wide"><span class="cell-label">SCANNED LABELCODE</span><span class="cell-value cell-value-sm" id="anim-scanned-code">--</span></div>
                     </div>
                 </div>
                 <div class="animation-controls">
@@ -422,6 +426,6 @@
 
     </div>
 
-    <script src="/static/js/app.js?v=27"></script>
+    <script src="/static/js/app.js?v=28"></script>
 </body>
 </html>
