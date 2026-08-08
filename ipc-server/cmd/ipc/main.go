@@ -16,7 +16,7 @@ import (
 
 func main() {
 	configPath := flag.String("config", "config/ipc.yaml", "Configuration file path")
-	port := flag.Int("port", 18500, "HTTP server port")
+	portOverride := flag.Int("port", 0, "HTTP server port (overrides config)")
 	logDir := flag.String("log-dir", "applogs", "Application log directory")
 	flag.Parse()
 
@@ -38,7 +38,14 @@ func main() {
 	bridge.Configure(cfg)
 	log.Printf("IPC server using remote server: %s", cfg.RemoteServer.URL)
 
-	addr := fmt.Sprintf(":%d", *port)
+	serverPort := cfg.Port
+	if *portOverride != 0 {
+		serverPort = *portOverride
+	}
+	if serverPort == 0 {
+		serverPort = 18500
+	}
+	addr := fmt.Sprintf(":%d", serverPort)
 	log.Printf("IPC server starting on %s", addr)
 	log.Fatal(http.ListenAndServe(addr, newMux()))
 }

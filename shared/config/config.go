@@ -56,6 +56,7 @@ type WorkflowConfig struct {
 
 // IPCConfig is the configuration for the IPC server
 type IPCConfig struct {
+	Port         int                `yaml:"port"`
 	PLCs         []PLCConfig        `yaml:"plcs"`
 	RemoteServer RemoteServerConfig `yaml:"remoteServer"`
 	Printers     PrinterConfig      `yaml:"printers"`

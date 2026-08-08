@@ -1,3 +1,5 @@
+port: 18500
+
 plcs:
   - id: PLC1
     endpoint: "opc.tcp://localhost:4840"
