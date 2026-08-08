@@ -28,7 +28,8 @@ func (cw *connWriter) WriteMessage(msgType int, data []byte) error {
 
 // UpdateMessage is the discriminated message pushed over the WebSocket.
 // Type is one of "panel" (operator panels, 200ms), "cell" (animation, 50ms),
-// or "event" (fault changes, pushed immediately).
+// "event" (fault changes, pushed immediately), or "restart" (a PLC restart
+// just occurred; clients should reset to IDLE).
 type UpdateMessage struct {
 	Type string        `json:"type"`
 	PLC1 *PLCResponse `json:"PLC1,omitempty"`
@@ -94,12 +95,7 @@ func (s *Server) Start() error {
 
 	// Wire engine updates to the event channel so fault changes are pushed to
 	// clients immediately instead of waiting for the next panel frame.
-	if m1 := s.mgr.GetM1(); m1 != nil {
-		m1.OnUpdate(s.handleEngineUpdate)
-	}
-	if m2 := s.mgr.GetM2(); m2 != nil {
-		m2.OnUpdate(s.handleEngineUpdate)
-	}
+	s.registerFaultListeners()
 
 	go func() {
 		if err := http.ListenAndServe(addr, nil); err != nil && err != http.ErrServerClosed {
@@ -108,6 +104,18 @@ func (s *Server) Start() error {
 	}()
 
 	return nil
+}
+
+// registerFaultListeners attaches the event-channel callback to both engines.
+// It is re-invoked after a PLC restart because RestartAll rebuilds the engine
+// instances.
+func (s *Server) registerFaultListeners() {
+	if m1 := s.mgr.GetM1(); m1 != nil {
+		m1.OnUpdate(s.handleEngineUpdate)
+	}
+	if m2 := s.mgr.GetM2(); m2 != nil {
+		m2.OnUpdate(s.handleEngineUpdate)
+	}
 }
 
 func (s *Server) Stop() {
@@ -294,6 +302,23 @@ func (s *Server) broadcast(msg UpdateMessage) {
 	}
 }
 
+// restartPLCs reboots both simulated PLCs to IDLE in-process and tells every
+// client to reset. Engines are rebuilt, so the fault listeners and the fault
+// signature cache must be refreshed before the next event can be compared.
+func (s *Server) restartPLCs() error {
+	if err := s.mgr.RestartAll(); err != nil {
+		return err
+	}
+
+	s.registerFaultListeners()
+	s.evtMu.Lock()
+	s.faultSignals = make(map[string]string)
+	s.evtMu.Unlock()
+
+	s.broadcast(UpdateMessage{Type: "restart"})
+	return nil
+}
+
 func (s *Server) processAction(msg HMIMessage) PLCResponse {
 	// System-wide actions are handled before the per-engine lookup.
 	switch msg.Action {
@@ -303,10 +328,10 @@ func (s *Server) processAction(msg HMIMessage) PLCResponse {
 		}
 		return PLCResponse{Success: true, PLC: msg.PLC, State: s.stateFor(msg.PLC)}
 	case "resetSystem":
-		if err := s.mgr.HandleResetSystem(); err != nil {
+		if err := s.restartPLCs(); err != nil {
 			return PLCResponse{Success: false, PLC: msg.PLC, Error: err.Error()}
 		}
-		return PLCResponse{Success: true, PLC: msg.PLC, State: s.stateFor(msg.PLC)}
+		return PLCResponse{Success: true, PLC: msg.PLC, State: "IDLE"}
 	}
 
 	eng := s.mgr.GetEngine(msg.PLC)

@@ -236,7 +236,7 @@ applogs/
 - **Color-coded states** — Distinct colors per state (IDLE, RUNNING, FAULTED, etc.)
 - **Velocity-based interpolation** — Smooth box motion between 50ms snapshots
 - **Fault banners** — In-panel error displays with Reset Error button
-- **E-Stop and Reset System** — Header controls for emergency halts
+- **E-Stop and Restart System** — Header controls: E-Stop halts the line; Restart System reboots both simulated PLCs to IDLE
 
 ## Tests
 
@@ -307,7 +307,7 @@ label_root: "LabelDL"
 - [x] Manual/auto-feed toggle: 3-second timer in animation pane
 - [x] Live animation canvas: velocity-interpolated boxes, robot tracking, scanner, sorter
 - [x] Daily-rotating log files: applogs/YYYY-MM-DD.{ipc,plc}.log
-- [x] Auto-feed, scan failure, E-Stop, Reset System, Reset Error, fault recovery
+- [x] Auto-feed, scan failure, E-Stop, Restart System, Reset Error, fault recovery
 - [x] Manager: Multi-PLC lifecycle, interlocking, HandleCycleStart (mirror mode)
 - [x] Frontend: state-driven panels, factory animation, velocity interpolation, cache-busting
 - [x] IPC dashboard: Logs, Sessions, read-only Batches tabs

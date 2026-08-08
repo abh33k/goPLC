@@ -10,12 +10,21 @@ import (
 	"github.com/abheek/goPLC/plc-simulator/internal/opcua"
 )
 
+// plcSpec records the configuration an engine was added with so RestartAll can
+// recreate both simulated PLCs as a fresh boot.
+type plcSpec struct {
+	id         string
+	engineType engine.EngineType
+	port       int
+}
+
 type Manager struct {
 	mu       sync.RWMutex
 	engines  map[string]*engine.Engine
 	servers  map[string]*opcua.Server
 	m1       *engine.Engine
 	m2       *engine.Engine
+	specs    []plcSpec
 	stopChan chan struct{}
 }
 
@@ -41,6 +50,8 @@ func (m *Manager) AddPLC(id string, engineType engine.EngineType, port int) *eng
 	cfg := opcua.Config{Port: port}
 	srv := opcua.NewServer(eng, cfg)
 	m.servers[id] = srv
+
+	m.specs = append(m.specs, plcSpec{id: id, engineType: et, port: port})
 
 	if et == engine.EngineTypePLC1 {
 		m.m1 = eng
@@ -75,10 +86,14 @@ func (m *Manager) GetAllEngines() map[string]*engine.Engine {
 }
 
 func (m *Manager) GetM1() *engine.Engine {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	return m.m1
 }
 
 func (m *Manager) GetM2() *engine.Engine {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	return m.m2
 }
 
@@ -108,6 +123,42 @@ func (m *Manager) StopAll() {
 		eng.Stop()
 		log.Printf("[%s] Engine stopped", id)
 	}
+}
+
+// RestartAll powers both simulated PLCs down and back up as a fresh boot:
+// engines and OPC-UA TCP servers are rebuilt from the recorded specs, and the
+// interlock wiring is re-established. New engine/server instances are required
+// because both Stop() methods close a stopChan that Start() would otherwise
+// observe as already closed. The HMI (a separate layer) stays up across the
+// restart.
+func (m *Manager) RestartAll() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if len(m.specs) == 0 {
+		return fmt.Errorf("no PLCs configured")
+	}
+
+	for id, srv := range m.servers {
+		srv.Stop()
+		log.Printf("[%s] TCP server stopped", id)
+	}
+	for id, eng := range m.engines {
+		eng.Stop()
+		log.Printf("[%s] Engine stopped", id)
+	}
+
+	m.engines = make(map[string]*engine.Engine)
+	m.servers = make(map[string]*opcua.Server)
+	m.m1 = nil
+	m.m2 = nil
+
+	for _, spec := range m.specs {
+		m.AddPLC(spec.id, spec.engineType, spec.port)
+	}
+	m.SetupInterlocking()
+
+	return m.StartAll()
 }
 
 func (m *Manager) HandleCycleStart(cycleTimeMs int32) error {

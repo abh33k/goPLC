@@ -113,6 +113,8 @@ function connectWebSocket() {
                 handleCellUpdate(data);
             } else if (data.type === 'event') {
                 handleFaultEvent(data);
+            } else if (data.type === 'restart') {
+                handleRestart(data);
             } else {
                 handlePLCUpdate(data);
             }
@@ -227,6 +229,23 @@ function handleFaultEvent(data) {
         plcData[key].data = Object.assign({}, plcData[key].data, evt.data);
     }
     updateEstopButton();
+}
+
+// handleRestart consumes the "restart" broadcast fired after the simulated
+// PLCs reboot: every client resets its cached state and renders a fresh IDLE
+// boot. The dashboard itself stays connected across the restart.
+function handleRestart() {
+    plcData = { PLC1: null, PLC2: null };
+    prevState = { PLC1: '', PLC2: '' };
+    lastCellData = null;
+    deviceFaults = { PLC1: {}, PLC2: {} };
+    deviceFaultsInitialized = false;
+    autoFeedEnabled = false;
+    renderDefaultScreens();
+    renderAllDeviceFaults();
+    updateEstopButton();
+    updateAutoFeedToggle(false);
+    showSystemStatus('RESTART SYSTEM — PLCs REBOOTED TO IDLE');
 }
 
 function seedDeviceFaults(plc, activeFaults) {
@@ -487,8 +506,8 @@ function renderM1Screen(state, d) {
                     <div class="var-row"><span class="var-label">QTY</span><span class="var-value">${d.quantity > 0 ? d.quantity : '[TBC]'}</span></div>
                     <div class="var-row"><span class="var-label">Status</span><span class="var-value">Halted — batch retained as incomplete</span></div>
                 </div>
-                <button class="btn btn-warning" onclick="resetSystem()">Reset System</button>`;
-            msg.innerHTML = 'Cycle halted by E-Stop. Reset System to restore the line and re-run.';
+                <button class="btn btn-warning" onclick="restartSystem()">Restart System</button>`;
+            msg.innerHTML = 'Cycle halted by E-Stop. Restart System to reboot both PLCs to IDLE.';
             msg.className = 'panel-message error';
             break;
     }
@@ -608,9 +627,9 @@ function renderM2Screen(state, d) {
                 <div class="batch-summary">
                     <div class="var-row"><span class="var-label">OBD</span><span class="var-value">${d.obd || '[TBC]'}</span></div>
                     <div class="var-row"><span class="var-label">BatchCard</span><span class="var-value">${d.bcid || '[TBC]'}</span></div>
-                    <div class="var-row"><span class="var-label">Status</span><span class="var-value">Halted — awaiting Reset System</span></div>
+                    <div class="var-row"><span class="var-label">Status</span><span class="var-value">Halted — awaiting Restart System</span></div>
                 </div>
-                <button class="btn btn-warning" onclick="resetSystem()">Reset System</button>`;
+                <button class="btn btn-warning" onclick="restartSystem()">Restart System</button>`;
             msg.innerHTML = 'Verification halted by E-Stop.';
             msg.className = 'panel-message error';
             break;
@@ -648,10 +667,10 @@ function showSystemStatus(message) {
     if (status) status.textContent = message;
 }
 
-function resetSystem() {
-    if (!confirm('Reset System?\n\nA fault must be cleared before the line can resume. The batch is retained as incomplete.')) return;
+function restartSystem() {
+    if (!confirm('Restart System?\n\nBoth PLC servers will reboot to IDLE. Operators must log in again and the batch will be discarded.')) return;
     sendAction('PLC1', 'resetSystem');
-    showSystemStatus('RESET SYSTEM');
+    showSystemStatus('RESTART SYSTEM');
 }
 
 function toggleEmergencyStop() {

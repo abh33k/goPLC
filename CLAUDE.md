@@ -176,6 +176,12 @@ Batches tab. Print tracking and Confirm & Close remain deferred.
 - Logout blocked during RUNNING (engine) and disabled in UI during
   RUNNING/CYCLE_COMPLETED.
 - Prepare Print always shows Submit; IPC determines success (no M2-login gate).
+- Restart System (header button) reboots both simulated PLCs to IDLE in-process
+  via `Manager.RestartAll`: engines + OPC-UA TCP servers are recreated fresh on
+  the same ports, interlocking re-wired, HMI dashboard stays connected, and a
+  `type:"restart"` WebSocket broadcast resets every client. Engines/servers are
+  never reused (Stop() closes their stopChan). `HandleResetSystem`/`ResetSystem`
+  (FAULTED → PREPARED, batch retained) remain for engine-level tests only.
 - M2-first completion: M1 remains RUNNING until M2 acknowledges.
 - Manual box feed by default; auto-feed can be toggled in the animation pane.
 - ScanFailRate defaults to 0 for the ideal no-fault cycle (re-enable for testing).
