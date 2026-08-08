@@ -371,6 +371,9 @@ func TestPrintRequestContract(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if _, resp := requestJSON(t, PrepareVerify, map[string]interface{}{"OPERATOR": "alice"}); resp["success"] != true {
+		t.Fatalf("PrepareVerify: %#v", resp)
+	}
 
 	status, response := requestJSON(t, PrintRequest, map[string]interface{}{"OPERATOR": "alice", "FLAG": 1})
 	if status.Code != http.StatusOK || response["success"] != true {
@@ -385,12 +388,12 @@ func TestPrintRequestContract(t *testing.T) {
 		t.Fatalf("reprint should keep seq 1: %#v", response)
 	}
 
-	counts, err := verification.New(root).GetPrintCounts("BCID-PRINT")
+	ledger, err := verification.New(root).Get("BCID-PRINT", "OBD-PRINT")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(counts) != 1 || counts[0].SEQ != 1 || counts[0].Prints != 2 {
-		t.Fatalf("unexpected print counts: %#v", counts)
+	if len(ledger.Labels[0].Prints) != 2 {
+		t.Fatalf("expected 2 prints for CODE-1, got %d", len(ledger.Labels[0].Prints))
 	}
 
 	summaries, err := batches.List(root)
@@ -449,6 +452,43 @@ func TestPrintRequestValidation(t *testing.T) {
 				t.Fatalf("status = %d, want %d", status.Code, test.status)
 			}
 		})
+	}
+}
+
+func TestLabelApplied(t *testing.T) {
+	remote := newFakeLoftware()
+	root := setupHandlerTest(t, remote)
+	seedSession(t, "ALICE", &session.Session{User: "ALICE", OBD: "OBD-APP", BCID: "BCID-APP", Workstation: "53"})
+	batchDir := filepath.Join(root, "OBD-APP", "BCID-APP")
+	if err := os.MkdirAll(batchDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(batchDir, "BCID-APP.lbl"), []byte("CODE-1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, resp := requestJSON(t, PrepareVerify, map[string]interface{}{"OPERATOR": "alice"}); resp["success"] != true {
+		t.Fatalf("PrepareVerify: %#v", resp)
+	}
+
+	status, response := requestJSON(t, LabelApplied, map[string]interface{}{"OPERATOR": "alice", "LABEL_CODE": "CODE-1"})
+	if status.Code != http.StatusOK || response["success"] != true {
+		t.Fatalf("apply response: status=%d response=%#v", status.Code, response)
+	}
+	status, response = requestJSON(t, LabelApplied, map[string]interface{}{"OPERATOR": "alice", "LABEL_CODE": "CODE-1"})
+	if status.Code != http.StatusOK || response["success"] != true {
+		t.Fatalf("second apply response: status=%d response=%#v", status.Code, response)
+	}
+	status, response = requestJSON(t, LabelApplied, map[string]interface{}{"OPERATOR": "alice", "LABEL_CODE": "UNKNOWN"})
+	if status.Code != http.StatusOK || response["success"] != false {
+		t.Fatalf("unknown apply should fail: status=%d response=%#v", status.Code, response)
+	}
+
+	ledger, err := verification.New(root).Get("BCID-APP", "OBD-APP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ledger.Labels[0].Applied) != 2 {
+		t.Fatalf("expected 2 applies, got %d", len(ledger.Labels[0].Applied))
 	}
 }
 

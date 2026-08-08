@@ -14,6 +14,13 @@ import (
 	"github.com/abheek/goPLC/shared/types"
 )
 
+// AppliedEvent is emitted by the cell when the robot pastes a real IPC label
+// onto a box. The engine drains these and forwards them to the IPC server.
+type AppliedEvent struct {
+	LabelCode string
+	At        time.Time
+}
+
 // FaultOverrides allows the engine to inject device-level faults that the
 // cell simulation honors during Advance. Zero value = no overrides.
 type FaultOverrides struct {
@@ -45,6 +52,7 @@ type Cell struct {
 	pendingLabelCode string
 	heldLabelCode    string
 	lastScannedCode  string
+	appliedEvents    []AppliedEvent
 	labelsApplied    int
 	labelsScanned    int
 	labelsPassed     int
@@ -313,6 +321,14 @@ func (c *Cell) Applied() int {
 	return c.labelsApplied
 }
 
+func (c *Cell) DrainAppliedEvents() []AppliedEvent {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	events := c.appliedEvents
+	c.appliedEvents = nil
+	return events
+}
+
 // Scanned returns the number of boxes that were scanned at the scanner.
 func (c *Cell) Scanned() int {
 	c.mu.Lock()
@@ -370,6 +386,7 @@ func (c *Cell) Reset() {
 	c.pendingLabelCode = ""
 	c.heldLabelCode = ""
 	c.lastScannedCode = ""
+	c.appliedEvents = nil
 	c.labelsApplied = 0
 	c.labelsScanned = 0
 	c.labelsPassed = 0
@@ -445,6 +462,7 @@ func (c *Cell) applyPaste(pasteComplete bool, boxID int) {
 		c.nextCode++
 		if c.heldLabelCode != "" {
 			b.Code = c.heldLabelCode
+			c.appliedEvents = append(c.appliedEvents, AppliedEvent{LabelCode: c.heldLabelCode, At: time.Now()})
 			c.heldLabelCode = ""
 		} else {
 			// Direct cell tests may not have an IPC print response.
@@ -509,7 +527,7 @@ func (c *Cell) applyLevelInputs() {
 	c.io.Inputs[types.InPrinterPrinting] = c.printer.state == PrinterPrinting
 	c.io.Inputs[types.InPrinterLabelReady] = c.printer.state == PrinterReady
 	c.io.Inputs[types.InPrinterPlateEmpty] = c.printer.state == PrinterPlateEmpty
-	c.io.Inputs[types.InPrinterFault] = c.printer.fault
+	c.io.Inputs[types.InPrinterFault] = c.printer.fault || c.overrides.PrinterFault
 
 	c.io.Inputs[types.InRobotHoldingLabel] = c.robot.holdingLabel
 

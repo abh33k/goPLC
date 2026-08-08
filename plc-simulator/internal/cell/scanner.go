@@ -17,6 +17,9 @@ func (s *Scanner) decode(code string, rng *rand.Rand, overrides FaultOverrides) 
 	if overrides.ScannerFault {
 		return false
 	}
+	if overrides.ScannerNoRead {
+		return false
+	}
 	if code == "" {
 		return false
 	}

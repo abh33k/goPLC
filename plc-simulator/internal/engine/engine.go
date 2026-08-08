@@ -71,7 +71,8 @@ type executeController struct {
 	prevPlateEmpty bool
 	prevPickFailed bool
 	prevAtScanner  bool
-	prevPasteDone  bool
+	prevPasteDone   bool
+	prevPasteFailed bool
 	needsVerify    bool
 	gateOn         bool
 	gatePass       bool
@@ -128,6 +129,7 @@ type ipcReply struct {
 const (
 	ipcTaskPrint  = iota + 1
 	ipcTaskVerify = iota + 1
+	ipcTaskApply  = iota + 1
 )
 
 func NewEngine(plcID string, engineType EngineType, updateRateMs int) *Engine {
@@ -192,11 +194,14 @@ func (e *Engine) ApplyVerificationResult(boxID int, passed bool) {
 func (e *Engine) InjectFault(device string, code string) {
 	e.mu.Lock()
 
-	deviceID := types.DeviceID(device)
-	var def *types.FaultDef
-	if code != "" {
-		def = types.FindFaultDef(deviceID, types.FaultCode(code))
+	if code == "" {
+		log.Printf("PLC FAULT → InjectFault: empty code for %s (ignored)", device)
+		e.mu.Unlock()
+		return
 	}
+
+	deviceID := types.DeviceID(device)
+	def := types.FindFaultDef(deviceID, types.FaultCode(code))
 	if def == nil {
 		delete(e.activeFaults, device)
 		e.mu.Unlock()
@@ -232,7 +237,7 @@ func (e *Engine) ClearFault(device string) {
 	deviceID := types.DeviceID(device)
 	switch deviceID {
 	case types.DeviceRobot:
-		if e.faultType == "pick" {
+		if e.faultType == "pick" || e.faultType == "paste" {
 			e.faultType = ""
 			if e.execute != nil {
 				e.execute.fault = false
@@ -260,10 +265,17 @@ func (e *Engine) ClearFault(device string) {
 	e.notifyUpdate()
 }
 
-// ClearAllFaults clears every active device fault.
+// ClearAllFaults clears every active device fault and resets the engine fault
+// state so the cycle can resume.
 func (e *Engine) ClearAllFaults() {
 	e.mu.Lock()
 	e.activeFaults = make(map[string]types.FaultState)
+	e.faultType = ""
+	if e.execute != nil {
+		e.execute.fault = false
+		e.execute.plateEmptyEdge = false
+		e.execute.needReprint = true
+	}
 	e.state.LastUpdate = time.Now()
 	e.mu.Unlock()
 	if e.cell != nil {
@@ -359,6 +371,8 @@ func (e *Engine) ipcDispatcher() {
 				res = ipc.PrintRequest(t.operator, t.flag)
 			case ipcTaskVerify:
 				res = ipc.VerifyLabel(t.operator, t.code)
+			case ipcTaskApply:
+				res = ipc.LabelApplied(t.operator, t.code)
 			}
 			select {
 			case e.ipcReplies <- ipcReply{kind: t.kind, res: res, boxID: t.boxID}:
@@ -389,6 +403,14 @@ func (e *Engine) postVerifyForBox(op string, boxID int, code string) {
 		if boxID != 0 {
 			log.Printf("PLC ASYNC → postVerify boxID=%d code=%s", boxID, code)
 		}
+	default:
+	}
+}
+
+func (e *Engine) postApply(op, code string) {
+	select {
+	case e.ipcTasks <- ipcTask{kind: ipcTaskApply, operator: op, code: code}:
+		log.Printf("PLC ASYNC → postApply code=%s %s", code, e.state.PLCID)
 	default:
 	}
 }
@@ -506,6 +528,9 @@ func (e *Engine) handleIPCReply(r ipcReply) {
 		ex.notify = true
 		e.state.LastUpdate = time.Now()
 		log.Printf("PLC ASYNC → verifyReply gatePass=%v", r.res.Success)
+	case ipcTaskApply:
+		e.state.LastUpdate = time.Now()
+		log.Printf("PLC ASYNC → applyReply success=%v", r.res.Success)
 	}
 	e.mu.Unlock()
 }
@@ -646,6 +671,10 @@ func (e *Engine) executeTick() {
 
 	scanEvents := c.Advance(time.Millisecond)
 
+	for _, ev := range c.DrainAppliedEvents() {
+		e.postApply(op, ev.LabelCode)
+	}
+
 	// Edge detection and fault latches.
 	plateEmpty := c.Input(types.InPrinterPlateEmpty)
 	if plateEmpty && !ex.prevPlateEmpty {
@@ -662,6 +691,16 @@ func (e *Engine) executeTick() {
 		log.Printf("PLC CELL → pickFault labelRemovedFromPlate")
 	}
 	ex.prevPickFailed = pickFailed
+
+	pasteFailed := c.Input(types.InRobotPasteFailed)
+	if pasteFailed && !ex.prevPasteFailed {
+		ex.fault = true
+		ex.faultType = "paste"
+		e.faultType = "paste"
+		notify = true
+		log.Printf("PLC CELL → pasteFault")
+	}
+	ex.prevPasteFailed = pasteFailed
 
 	if c.Input(types.InPrinterFault) && !ex.fault {
 		ex.fault = true
@@ -1140,6 +1179,10 @@ func (e *Engine) EmergencyStop() error {
 		e.execute.active = false
 	}
 	if e.cell != nil {
+		op := e.state.Operator.Username
+		for _, ev := range e.cell.DrainAppliedEvents() {
+			e.postApply(op, ev.LabelCode)
+		}
 		e.cell.Reset()
 		e.cell.SetAutoFeed(true)
 		for i := range e.io.Outputs {

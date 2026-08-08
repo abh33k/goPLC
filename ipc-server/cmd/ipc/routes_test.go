@@ -41,6 +41,9 @@ func TestNewMuxRegistersRoutes(t *testing.T) {
 		"/ipc/IPCPreparePrint",
 		"/ipc/IPCPrepareVerify",
 		"/ipc/IPCVerifyLabel",
+		"/ipc/IPCLabelApplied",
+		"/ipc/IPCPrintRequest",
+		"/ipc/IPCCompleteBatch",
 	}
 	for _, path := range requestRoutes {
 		t.Run("POST "+path, func(t *testing.T) {

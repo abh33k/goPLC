@@ -31,6 +31,7 @@ type IPCProvider interface {
 	PrepareVerify(operator, obd, bcid, mat, lot string) IPCResult
 	VerifyLabel(operator, bc2d string) IPCResult
 	PrintRequest(operator string, flag int) IPCResult
+	LabelApplied(operator, labelCode string) IPCResult
 }
 
 var ipc IPCProvider = &httpIPC{}
@@ -150,6 +151,10 @@ func (c *httpIPC) VerifyLabel(operator, bc2d string) IPCResult {
 
 func (c *httpIPC) PrintRequest(operator string, flag int) IPCResult {
 	return c.call("/ipc/IPCPrintRequest", map[string]interface{}{"OPERATOR": operator, "FLAG": flag})
+}
+
+func (c *httpIPC) LabelApplied(operator, labelCode string) IPCResult {
+	return c.call("/ipc/IPCLabelApplied", map[string]interface{}{"OPERATOR": operator, "LABEL_CODE": labelCode})
 }
 
 // --- Engine wrappers (replaced ipc_sim.go) ---

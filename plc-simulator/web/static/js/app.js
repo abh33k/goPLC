@@ -250,10 +250,8 @@ function handleRestart() {
 
 function seedDeviceFaults(plc, activeFaults) {
     deviceFaults[plc] = activeFaults;
-    if (!deviceFaultsInitialized) {
-        deviceFaultsInitialized = true;
-        renderAllDeviceFaults();
-    }
+    deviceFaultsInitialized = true;
+    renderAllDeviceFaults();
 }
 
 function renderAllDeviceFaults() {
@@ -296,7 +294,7 @@ function renderDeviceFaults(activeFaults) {
                 '<span class="device-fault-code">' + (active ? fault.code : '\u2014') + '</span>' +
                 '<span class="device-fault-desc">' + (active ? fault.description : '\u2014') + '</span>' +
                 '<span><select id="dev-sel-' + device + '" onchange="onDeviceFaultSelect(\'' + device + '\')">' + options + '</select></span>' +
-                '<span><button id="dev-btn-' + device + '" class="btn ' + (active ? 'btn-success' : 'btn-warning') + '" onclick="toggleDeviceFault(\'' + device + '\')">' + (active ? 'Clear' : 'Trigger') + '</button></span>' +
+                '<span><button id="dev-btn-' + device + '" class="btn ' + (active ? 'btn-success' : 'btn-warning') + '" onclick="toggleDeviceFault(\'' + device + '\')"' + (active ? '' : ' disabled') + '>' + (active ? 'Clear' : 'Trigger') + '</button></span>' +
                 '</div>';
         });
         list.innerHTML = html;
@@ -335,13 +333,20 @@ function toggleDeviceFault(device) {
     var sel = document.getElementById('dev-sel-' + device);
     var btn = document.getElementById('dev-btn-' + device);
     if (!sel || !btn) return;
+    var plcID = (device === 'M2Scanner' || device === 'PLCM2') ? 'PLC2' : 'PLC1';
 
     if (btn.textContent === 'Clear') {
-        sendAction('PLC1', 'clearFault', { device: device });
+        sendAction(plcID, 'clearFault', { device: device });
+        btn.textContent = 'Trigger';
+        btn.className = 'btn btn-warning';
+        sel.disabled = false;
     } else {
         var code = sel.value;
-        if (!code) { showStatus('PLC1', 'Select a fault code first', 'error'); return; }
-        sendAction('PLC1', 'injectFault', { device: device, code: code });
+        if (!code) { showStatus(plcID, 'Select a fault code first', 'error'); return; }
+        sendAction(plcID, 'injectFault', { device: device, code: code });
+        btn.textContent = 'Clear';
+        btn.className = 'btn btn-success';
+        sel.disabled = true;
     }
 }
 

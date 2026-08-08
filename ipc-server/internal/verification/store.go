@@ -9,20 +9,46 @@ import (
 	"time"
 )
 
-type LabelState struct {
-	LabelCode  string     `json:"label_code"`
-	Verified   bool       `json:"verified"`
-	VerifiedAt *time.Time `json:"verified_at,omitempty"`
+type VerifyAttempt struct {
+	At     time.Time `json:"at"`
+	Passed bool      `json:"passed"`
+	Reason string    `json:"reason,omitempty"`
 }
 
-type Entry struct {
-	BCID      string       `json:"bcid"`
-	OBD       string       `json:"obd"`
-	MAT       string       `json:"mat"`
-	LOT       string       `json:"lot"`
-	Labels    []LabelState `json:"labels"`
-	CreatedAt time.Time    `json:"created_at"`
-	UpdatedAt time.Time    `json:"updated_at"`
+type LabelRecord struct {
+	Seq       int             `json:"seq"`
+	LabelCode string          `json:"label_code"`
+	Prints    []time.Time     `json:"prints"`
+	Applied   []time.Time     `json:"applied"`
+	Verified  []VerifyAttempt `json:"verified"`
+}
+
+func (l *LabelRecord) HasPassed() bool {
+	for _, v := range l.Verified {
+		if v.Passed {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *LabelRecord) VerifiedAt() *time.Time {
+	for _, v := range l.Verified {
+		if v.Passed {
+			return &v.At
+		}
+	}
+	return nil
+}
+
+type Ledger struct {
+	BCID      string        `json:"bcid"`
+	OBD       string        `json:"obd"`
+	MAT       string        `json:"mat"`
+	LOT       string        `json:"lot"`
+	Labels    []LabelRecord `json:"labels"`
+	CreatedAt time.Time     `json:"created_at"`
+	UpdatedAt time.Time     `json:"updated_at"`
 }
 
 type Store struct {
@@ -49,27 +75,30 @@ func (s *Store) Prepare(bcid, obd, mat, lot string, codes []string) error {
 	mu.Lock()
 	defer mu.Unlock()
 	now := time.Now()
-	labels := make([]LabelState, len(codes))
+	labels := make([]LabelRecord, len(codes))
 	for i, code := range codes {
-		labels[i] = LabelState{LabelCode: code}
+		labels[i] = LabelRecord{Seq: i + 1, LabelCode: code}
 	}
-	entry := Entry{BCID: bcid, OBD: obd, MAT: mat, LOT: lot, Labels: labels, CreatedAt: now, UpdatedAt: now}
-	return s.writeLocked(entry)
+	ledger := Ledger{
+		BCID: bcid, OBD: obd, MAT: mat, LOT: lot,
+		Labels: labels, CreatedAt: now, UpdatedAt: now,
+	}
+	return s.writeLedgerLocked(ledger)
 }
 
-func (s *Store) Get(bcid, obd string) (*Entry, error) {
+func (s *Store) Get(bcid, obd string) (*Ledger, error) {
 	mu.Lock()
 	defer mu.Unlock()
-	path := s.verifyPath(obd, bcid)
+	path := s.ledgerPath(obd, bcid)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	var entry Entry
-	if err := json.Unmarshal(data, &entry); err != nil {
-		return nil, fmt.Errorf("decode verification data: %w", err)
+	var ledger Ledger
+	if err := json.Unmarshal(data, &ledger); err != nil {
+		return nil, fmt.Errorf("decode ledger: %w", err)
 	}
-	return &entry, nil
+	return &ledger, nil
 }
 
 func (s *Store) Verify(bcid, obd, bc2d string) error {
@@ -79,44 +108,148 @@ func (s *Store) Verify(bcid, obd, bc2d string) error {
 
 	mu.Lock()
 	defer mu.Unlock()
-	path := s.verifyPath(obd, bcid)
+	path := s.ledgerPath(obd, bcid)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("no verification data for BCID %s", bcid)
 	}
-	var entry Entry
-	if err := json.Unmarshal(data, &entry); err != nil {
-		return fmt.Errorf("decode verification data: %w", err)
+	var ledger Ledger
+	if err := json.Unmarshal(data, &ledger); err != nil {
+		return fmt.Errorf("decode ledger: %w", err)
 	}
 
-	for i := range entry.Labels {
-		if entry.Labels[i].LabelCode != bc2d {
+	now := time.Now()
+	for i := range ledger.Labels {
+		if ledger.Labels[i].LabelCode != bc2d {
 			continue
 		}
-		if entry.Labels[i].Verified {
+		if ledger.Labels[i].HasPassed() {
+			ledger.Labels[i].Verified = append(ledger.Labels[i].Verified,
+				VerifyAttempt{At: now, Passed: false, Reason: "already-verified"})
+			ledger.UpdatedAt = now
+			_ = s.writeLedgerLocked(ledger)
 			return fmt.Errorf("BC2D %s already verified", bc2d)
 		}
-		now := time.Now()
-		entry.Labels[i].Verified = true
-		entry.Labels[i].VerifiedAt = &now
-		entry.UpdatedAt = now
-		return s.writeLocked(entry)
+		ledger.Labels[i].Verified = append(ledger.Labels[i].Verified,
+			VerifyAttempt{At: now, Passed: true})
+		ledger.UpdatedAt = now
+		return s.writeLedgerLocked(ledger)
 	}
 	return fmt.Errorf("BC2D %s not found", bc2d)
 }
 
-func (s *Store) writeLocked(entry Entry) error {
-	path := s.verifyPath(entry.OBD, entry.BCID)
+func (s *Store) TrackPrint(bcid, obd string, seq int) error {
+	mu.Lock()
+	defer mu.Unlock()
+
+	ledger, err := s.readLedgerLocked(bcid, obd)
+	if err != nil {
+		ledger = &Ledger{BCID: bcid, OBD: obd, CreatedAt: time.Now()}
+	}
+
+	idx := seq - 1
+	if idx < 0 || idx >= len(ledger.Labels) {
+		return fmt.Errorf("seq %d out of range", seq)
+	}
+
+	now := time.Now()
+	ledger.Labels[idx].Prints = append(ledger.Labels[idx].Prints, now)
+	ledger.UpdatedAt = now
+	return s.writeLedgerLocked(*ledger)
+}
+
+func (s *Store) ApplyLabel(bcid, obd, labelCode string) error {
+	mu.Lock()
+	defer mu.Unlock()
+
+	ledger, err := s.readLedgerLocked(bcid, obd)
+	if err != nil {
+		return fmt.Errorf("no ledger for BCID %s", bcid)
+	}
+
+	now := time.Now()
+	for i := range ledger.Labels {
+		if ledger.Labels[i].LabelCode == labelCode {
+			ledger.Labels[i].Applied = append(ledger.Labels[i].Applied, now)
+			ledger.UpdatedAt = now
+			return s.writeLedgerLocked(*ledger)
+		}
+	}
+	return fmt.Errorf("label code %s not found", labelCode)
+}
+
+func (s *Store) CurrentSeq(bcid string) int {
+	mu.Lock()
+	defer mu.Unlock()
+
+	matches, err := filepath.Glob(filepath.Join(s.root, "*", bcid, bcid+".labels.json"))
+	if err != nil || len(matches) == 0 {
+		return 0
+	}
+	data, err := os.ReadFile(matches[0])
+	if err != nil {
+		return 0
+	}
+	var ledger Ledger
+	if err := json.Unmarshal(data, &ledger); err != nil {
+		return 0
+	}
+	max := 0
+	for _, l := range ledger.Labels {
+		if len(l.Prints) > 0 && l.Seq > max {
+			max = l.Seq
+		}
+	}
+	return max
+}
+
+func (s *Store) VerifiedCodes(bcid, obd string) ([]string, error) {
+	ledger, err := s.Get(bcid, obd)
+	if err != nil {
+		return nil, err
+	}
+	var codes []string
+	for _, l := range ledger.Labels {
+		if l.HasPassed() {
+			codes = append(codes, l.LabelCode)
+		}
+	}
+	return codes, nil
+}
+
+func (s *Store) ResetPrintTracking(obd, bcid string) error {
+	path := s.ledgerPath(obd, bcid)
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+func (s *Store) readLedgerLocked(bcid, obd string) (*Ledger, error) {
+	path := s.ledgerPath(obd, bcid)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var ledger Ledger
+	if err := json.Unmarshal(data, &ledger); err != nil {
+		return nil, err
+	}
+	return &ledger, nil
+}
+
+func (s *Store) writeLedgerLocked(ledger Ledger) error {
+	path := s.ledgerPath(ledger.OBD, ledger.BCID)
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		return fmt.Errorf("create verification directory: %w", err)
+		return fmt.Errorf("create ledger directory: %w", err)
 	}
-	data, err := json.MarshalIndent(entry, "", "  ")
+	data, err := json.MarshalIndent(ledger, "", "  ")
 	if err != nil {
-		return fmt.Errorf("marshal verification data: %w", err)
+		return fmt.Errorf("marshal ledger: %w", err)
 	}
-	temp, err := os.CreateTemp(filepath.Dir(path), ".verify-*.tmp")
+	temp, err := os.CreateTemp(filepath.Dir(path), ".ledger-*.tmp")
 	if err != nil {
-		return fmt.Errorf("create temporary verification file: %w", err)
+		return fmt.Errorf("create temporary ledger file: %w", err)
 	}
 	tempName := temp.Name()
 	defer os.Remove(tempName)
@@ -126,17 +259,17 @@ func (s *Store) writeLocked(entry Entry) error {
 	}
 	if _, err := temp.Write(data); err != nil {
 		_ = temp.Close()
-		return fmt.Errorf("write verification data: %w", err)
+		return fmt.Errorf("write ledger: %w", err)
 	}
 	if err := temp.Close(); err != nil {
 		return err
 	}
 	if err := os.Rename(tempName, path); err != nil {
-		return fmt.Errorf("finalize verification data: %w", err)
+		return fmt.Errorf("finalize ledger: %w", err)
 	}
 	return nil
 }
 
-func (s *Store) verifyPath(obd, bcid string) string {
-	return filepath.Join(s.root, obd, bcid, bcid+".verify.json")
+func (s *Store) ledgerPath(obd, bcid string) string {
+	return filepath.Join(s.root, obd, bcid, bcid+".labels.json")
 }

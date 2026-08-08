@@ -273,7 +273,7 @@
         .btn-logout { background: var(--canvas); color: var(--danger); border-color: var(--danger); font-size: 14px; padding: 2px 12px; min-height: 28px; line-height: 1.8; width: auto; display: inline-block; margin-right: 0; }
         .btn-logout:disabled { background: var(--surface-card); color: var(--ash); border-color: var(--hairline); cursor: not-allowed; }
         .btn-row { display: flex; gap: 8px; }
-        .btn-row .btn { flex: 1; }
+        .btn-row .btn { flex: 1; font-size: 14px; line-height: 1.6; padding: 4px 12px; min-height: 32px; }
         .btn-stack { display: flex; flex-direction: column; gap: 8px; }
         .btn-stack .btn { width: 100%; }
         .btn-logout:hover:not(:disabled) { background: var(--danger); color: var(--on-dark); }
@@ -283,7 +283,7 @@
         .station-btn {
             flex: 1 1 auto;
             min-width: max-content;
-            padding: 8px 16px;
+            padding: 4px 10px;
             border: 1px solid var(--hairline-strong);
             border-radius: 4px;
             background: var(--canvas);
@@ -291,17 +291,17 @@
             cursor: pointer;
             font-family: var(--mono);
             font-weight: 500;
-            font-size: 14px;
+            font-size: 12px;
             display: flex;
             flex-direction: column;
             align-items: center;
             justify-content: center;
-            gap: 2px;
+            gap: 1px;
             transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-            min-height: 52px;
+            min-height: 36px;
         }
-        .station-num { font-size: 20px; font-weight: 700; color: var(--ink); line-height: 1.2; }
-        .station-text { font-size: 12px; color: var(--mute); line-height: 1.2; }
+        .station-num { font-size: 14px; font-weight: 700; color: var(--ink); line-height: 1.2; }
+        .station-text { font-size: 10px; color: var(--mute); line-height: 1.2; }
         .station-btn:hover { border-color: var(--ink); color: var(--ink); }
         .station-btn.active { border-color: var(--ink); color: var(--on-dark); background: var(--ink); }
         .station-btn.active .station-num { color: var(--on-dark); }
@@ -426,6 +426,6 @@
 
     </div>
 
-    <script src="/static/js/app.js?v=31"></script>
+    <script src="/static/js/app.js?v=32"></script>
 </body>
 </html>

@@ -19,6 +19,7 @@ func newMux() *http.ServeMux {
 	mux.HandleFunc("/ipc/IPCPreparePrint", handlers.PreparePrint)
 	mux.HandleFunc("/ipc/IPCPrepareVerify", handlers.PrepareVerify)
 	mux.HandleFunc("/ipc/IPCVerifyLabel", handlers.VerifyLabel)
+	mux.HandleFunc("/ipc/IPCLabelApplied", handlers.LabelApplied)
 	mux.HandleFunc("/ipc/IPCPrintRequest", handlers.PrintRequest)
 	mux.HandleFunc("/ipc/IPCCompleteBatch", handlers.CompleteBatch)
 	mux.HandleFunc("/api/batches", handlers.Batches)

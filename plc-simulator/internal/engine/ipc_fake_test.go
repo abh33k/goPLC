@@ -17,6 +17,7 @@ type simIPC struct {
 	flags    map[string][]int
 	verifies map[string][]string
 	prepares map[string][]string
+	applies  map[string][]string
 }
 
 var sim = &simIPC{}
@@ -30,6 +31,7 @@ func (s *simIPC) reset() {
 	s.flags = map[string][]int{}
 	s.verifies = map[string][]string{}
 	s.prepares = map[string][]string{}
+	s.applies = map[string][]string{}
 }
 
 func (s *simIPC) setTotal(operator string, total int) {
@@ -60,6 +62,14 @@ func (s *simIPC) preparesFor(operator string) []string {
 	defer s.mu.Unlock()
 	result := make([]string, len(s.prepares[operator]))
 	copy(result, s.prepares[operator])
+	return result
+}
+
+func (s *simIPC) appliesFor(operator string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	result := make([]string, len(s.applies[operator]))
+	copy(result, s.applies[operator])
 	return result
 }
 
@@ -141,6 +151,16 @@ func (s *simIPC) PrintRequest(operator string, flag int) IPCResult {
 		"labelsTotal":   total,
 		"complete":      seq >= total,
 	}}
+}
+
+func (s *simIPC) LabelApplied(operator, labelCode string) IPCResult {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.applies == nil {
+		s.applies = map[string][]string{}
+	}
+	s.applies[operator] = append(s.applies[operator], labelCode)
+	return IPCResult{Success: true, Message: "apply recorded"}
 }
 
 func TestMain(m *testing.M) {

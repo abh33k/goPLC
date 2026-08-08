@@ -30,45 +30,62 @@ type Summary struct {
 	DownloadedFiles int       `json:"downloaded_files"`
 	LabelsTotal     int       `json:"labels_total"`
 	LabelsPrinted   int       `json:"labels_printed"`
+	LabelsApplied   int       `json:"labels_applied"`
 	LabelsVerified  int       `json:"labels_verified"`
 	PrintTracking   bool      `json:"print_tracking"`
 }
 
 type Detail struct {
-	Seq        int        `json:"seq"`
-	LabelCode  string     `json:"label_code"`
-	Prints     int        `json:"prints"`
-	Verified   bool       `json:"verified"`
-	VerifiedAt *time.Time `json:"verified_at,omitempty"`
+	Seq             int              `json:"seq"`
+	LabelCode       string           `json:"label_code"`
+	Prints          int              `json:"prints"`
+	PrintTimestamps []time.Time      `json:"print_timestamps"`
+	Applied         int              `json:"applied"`
+	AppliedAt       []time.Time      `json:"applied_at"`
+	Verified        bool             `json:"verified"`
+	VerifiedAt      *time.Time       `json:"verified_at,omitempty"`
+	VerifyAttempts  []VerifyAttempt  `json:"verify_attempts"`
 }
 
-type verificationFile struct {
+type VerifyAttempt struct {
+	At     time.Time `json:"at"`
+	Passed bool      `json:"passed"`
+	Reason string    `json:"reason,omitempty"`
+}
+
+type ledgerFile struct {
 	Labels []struct {
-		LabelCode  string     `json:"label_code"`
-		Verified   bool       `json:"verified"`
-		VerifiedAt *time.Time `json:"verified_at,omitempty"`
+		Seq       int        `json:"seq"`
+		LabelCode string     `json:"label_code"`
+		Prints    []time.Time `json:"prints"`
+		Applied   []time.Time `json:"applied"`
+		Verified  []struct {
+			At     time.Time `json:"at"`
+			Passed bool      `json:"passed"`
+			Reason string    `json:"reason,omitempty"`
+		} `json:"verified"`
 	} `json:"labels"`
 }
 
-type printFile struct {
-	Entries []struct {
-		SEQ    int `json:"seq"`
-		Prints int `json:"prints"`
-	} `json:"entries"`
+func readLedger(dir, bcid string) *ledgerFile {
+	data, err := os.ReadFile(filepath.Join(dir, bcid+".labels.json"))
+	if err != nil {
+		return nil
+	}
+	var lf ledgerFile
+	if json.Unmarshal(data, &lf) != nil {
+		return nil
+	}
+	return &lf
 }
 
-func printCounts(dir, bcid string) map[int]int {
+func printCounts(lf *ledgerFile) map[int]int {
 	counts := map[int]int{}
-	printsData, err := os.ReadFile(filepath.Join(dir, bcid+".prints.json"))
-	if err != nil {
+	if lf == nil {
 		return counts
 	}
-	var prints printFile
-	if json.Unmarshal(printsData, &prints) != nil {
-		return counts
-	}
-	for _, entry := range prints.Entries {
-		counts[entry.SEQ] = entry.Prints
+	for _, l := range lf.Labels {
+		counts[l.Seq] = len(l.Prints)
 	}
 	return counts
 }
@@ -182,29 +199,68 @@ func Details(root, obd, bcid string) ([]Detail, error) {
 		}
 	}
 
-	verified := map[string]struct {
-		value bool
-		at    *time.Time
+	lf := readLedger(dir, bcid)
+	byCode := map[string]*struct {
+		seq             int
+		prints          int
+		printTimestamps []time.Time
+		applied         int
+		appliedAt       []time.Time
+		verified        bool
+		verifiedAt      *time.Time
+		attempts        []VerifyAttempt
 	}{}
-	verifyData, err := os.ReadFile(filepath.Join(dir, bcid+".verify.json"))
-	if err == nil {
-		var file verificationFile
-		if json.Unmarshal(verifyData, &file) == nil {
-			for _, label := range file.Labels {
-				verified[label.LabelCode] = struct {
-					value bool
-					at    *time.Time
-				}{label.Verified, label.VerifiedAt}
+	if lf != nil {
+		for i := range lf.Labels {
+			l := lf.Labels[i]
+			entry := &struct {
+				seq             int
+				prints          int
+				printTimestamps []time.Time
+				applied         int
+				appliedAt       []time.Time
+				verified        bool
+				verifiedAt      *time.Time
+				attempts        []VerifyAttempt
+			}{
+				seq:             l.Seq,
+				prints:          len(l.Prints),
+				printTimestamps: l.Prints,
+				applied:         len(l.Applied),
+				appliedAt:       l.Applied,
+				attempts:        make([]VerifyAttempt, 0),
 			}
+			for _, v := range l.Verified {
+				va := VerifyAttempt{At: v.At, Passed: v.Passed, Reason: v.Reason}
+				entry.attempts = append(entry.attempts, va)
+				if v.Passed && entry.verifiedAt == nil {
+					entry.verified = true
+					t := v.At
+					entry.verifiedAt = &t
+				}
+			}
+			byCode[l.LabelCode] = entry
 		}
 	}
 
 	details := make([]Detail, 0, len(codes))
-	prints := printCounts(dir, bcid)
 	for i, code := range codes {
 		seq := i + 1
-		state := verified[code]
-		details = append(details, Detail{Seq: seq, LabelCode: code, Prints: prints[seq], Verified: state.value, VerifiedAt: state.at})
+		if entry, ok := byCode[code]; ok && entry != nil {
+			details = append(details, Detail{
+				Seq:             seq,
+				LabelCode:       code,
+				Prints:          entry.prints,
+				PrintTimestamps: entry.printTimestamps,
+				Applied:         entry.applied,
+				AppliedAt:       entry.appliedAt,
+				Verified:        entry.verified,
+				VerifiedAt:      entry.verifiedAt,
+				VerifyAttempts:  entry.attempts,
+			})
+		} else {
+			details = append(details, Detail{Seq: seq, LabelCode: code})
+		}
 	}
 	return details, nil
 }
@@ -220,15 +276,14 @@ func readSummary(root, obd, bcid string) (Summary, error) {
 		return Summary{}, err
 	}
 	verified := 0
+	applied := 0
+	printed := 0
 	for _, detail := range details {
 		if detail.Verified {
 			verified++
 		}
-	}
-
-	printed := 0
-	for _, count := range printCounts(dir, bcid) {
-		printed += count
+		applied += detail.Applied
+		printed += detail.Prints
 	}
 
 	return Summary{
@@ -241,6 +296,7 @@ func readSummary(root, obd, bcid string) (Summary, error) {
 		DownloadedFiles: len(manifest.DownloadedFiles),
 		LabelsTotal:     len(details),
 		LabelsPrinted:   printed,
+		LabelsApplied:   applied,
 		LabelsVerified:  verified,
 		PrintTracking:   true,
 	}, nil

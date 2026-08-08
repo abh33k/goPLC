@@ -81,6 +81,10 @@ func (f *fakeIPC) VerifyLabel(operator, bc2d string) engine.IPCResult {
 	return engine.IPCResult{Success: true}
 }
 
+func (f *fakeIPC) LabelApplied(operator, labelCode string) engine.IPCResult {
+	return engine.IPCResult{Success: true}
+}
+
 func prepareM1(t *testing.T, e *engine.Engine) {
 	t.Helper()
 	if err := e.Login("admin", "pass"); err != nil {

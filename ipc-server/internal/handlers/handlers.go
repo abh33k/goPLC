@@ -38,44 +38,8 @@ func CompleteBatch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	dir := filepath.Join(bridge.LabelRoot(), obd, bcid)
-	verifyFile := filepath.Join(dir, bcid+".verify.json")
-	verifyData, err := os.ReadFile(verifyFile)
-	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]interface{}{
-			"success": false,
-			"synced":  0,
-			"total":   0,
-			"message": "verification data not found",
-		})
-		return
-	}
-
-	var vt struct {
-		MAT    string `json:"mat"`
-		LOT    string `json:"lot"`
-		Labels []struct {
-			LabelCode string `json:"label_code"`
-			Verified  bool   `json:"verified"`
-		} `json:"labels"`
-	}
-	if err := json.Unmarshal(verifyData, &vt); err != nil {
-		writeJSON(w, http.StatusOK, map[string]interface{}{
-			"success": false,
-			"synced":  0,
-			"total":   0,
-			"message": "invalid verification data",
-		})
-		return
-	}
-
-	var completions []string
-	for _, l := range vt.Labels {
-		if l.Verified {
-			completions = append(completions, l.LabelCode)
-		}
-	}
-
-	if len(completions) == 0 {
+	completions, err := verification.New(bridge.LabelRoot()).VerifiedCodes(bcid, obd)
+	if err != nil || len(completions) == 0 {
 		writeJSON(w, http.StatusOK, map[string]interface{}{
 			"success": false,
 			"synced":  0,
@@ -555,9 +519,6 @@ func PreparePrint(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, http.StatusInternalServerError, map[string]interface{}{"success": false, "message": fmt.Sprintf("batch manifest failed: %v", err)})
 				return
 			}
-			if resetErr := verification.New(bridge.LabelRoot()).ResetPrintTracking(updated.OBD, updated.BCID); resetErr != nil {
-				logx.Warnf("PreparePrint: reset print tracking error: %v", resetErr)
-			}
 			session.Set(operator, &updated)
 			logx.Infof("PreparePrint: downloaded %d files to %s", len(manifest.Files), manifest.Directory)
 			logx.Infof("PreparePrint: session updated WKST=%s OBD=%s BCID=%s MAT=%s LOT=%s QTY=%s for operator=%s",
@@ -677,6 +638,53 @@ func VerifyLabel(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func LabelApplied(w http.ResponseWriter, r *http.Request) {
+	payload := readPayload(w, r)
+	if payload == nil {
+		return
+	}
+
+	operator := getOperator(payload)
+	if operator == "" {
+		errResp(w, http.StatusBadRequest, "OPERATOR field is required")
+		return
+	}
+
+	sess := session.Get(operator)
+	if sess == nil {
+		logx.Errorf("LabelApplied: session not found for operator=%q", operator)
+		errResp(w, http.StatusUnauthorized, "session not found, please login first")
+		return
+	}
+	if sess.OBD == "" || sess.BCID == "" {
+		errResp(w, http.StatusBadRequest, "no active print batch found")
+		return
+	}
+
+	labelCode := asString(payload, "LABEL_CODE", "labelCode", "BC2D")
+	input, _ := json.Marshal(payload)
+	logx.Infof("IPCLabelApplied %s", string(input))
+	if labelCode == "" {
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"success": false,
+			"message": "no label code provided",
+		})
+		return
+	}
+
+	if err := verification.New(bridge.LabelRoot()).ApplyLabel(sess.BCID, sess.OBD, labelCode); err != nil {
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"success": false,
+			"message": err.Error(),
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"success": true,
+		"message": "label apply recorded",
+	})
+}
+
 func PrintRequest(w http.ResponseWriter, r *http.Request) {
 	payload := readPayload(w, r)
 	if payload == nil {
@@ -764,7 +772,7 @@ func PrintRequest(w http.ResponseWriter, r *http.Request) {
 		logx.Warnf("PrintRequest: label file %s not found (simulated print)", labelPath)
 	}
 
-	if err := store.TrackPrint(sess.BCID, sess.OBD, sess.Workstation, seq); err != nil {
+	if err := store.TrackPrint(sess.BCID, sess.OBD, seq); err != nil {
 		logx.Warnf("PrintRequest: failed to track print: %v", err)
 	}
 	logx.Infof("PrintRequest: BCID=%s OBD=%s seq=%d/%d labelCode=%s operator=%s", sess.BCID, sess.OBD, seq, labelsTotal, labelCode, operator)
