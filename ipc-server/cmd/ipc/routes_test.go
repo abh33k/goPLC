@@ -16,7 +16,6 @@ func TestNewMuxRegistersRoutes(t *testing.T) {
 		"/",
 		"/static/app.js",
 		"/logs",
-		"/api/sessions",
 	}
 	for _, path := range getRoutes {
 		t.Run("GET "+path, func(t *testing.T) {

@@ -3,26 +3,11 @@
 
     const logsDiv = document.getElementById('logs');
     const countSpan = document.getElementById('log-count');
-    const sessionList = document.getElementById('session-list');
-    const sessionCount = document.getElementById('session-count');
-    const sessionList2 = document.getElementById('session-list2');
-    const sessionCount2 = document.getElementById('session-count2');
     const batchList = document.getElementById('batch-list');
     const batchCount = document.getElementById('batch-count');
     const loginError = document.getElementById('loginError');
     let logCount = 0;
     let loggedInUser = '';
-
-    const fields = [
-        { key: 'User', label: 'User' },
-        { key: 'Workstation', label: 'Workstation' },
-        { key: 'OBD', label: 'OBD' },
-        { key: 'BCID', label: 'BCID' },
-        { key: 'Material', label: 'Material' },
-        { key: 'Lot', label: 'Lot' },
-        { key: 'LabelQty', label: 'Label Qty' },
-        { key: 'ClearID', label: 'Clear ID' }
-    ];
 
     function formatTs(ts) {
         if (!ts) return '';
@@ -235,45 +220,6 @@
         logsDiv.scrollTop = logsDiv.scrollHeight;
     }
 
-    // --- Sessions ---
-    function renderSessions(sessions) {
-        var keys = Object.keys(sessions);
-        var empty = '<div class="session-empty">No active sessions</div>';
-        if (keys.length === 0) {
-            sessionList.innerHTML = empty;
-            sessionCount.textContent = '';
-            sessionList2.innerHTML = empty;
-            sessionCount2.textContent = '';
-            return;
-        }
-        var html1 = '', html2 = '';
-        var cnt = keys.length + ' active';
-        sessionCount.textContent = cnt;
-        sessionCount2.textContent = cnt;
-        keys.sort().forEach(function (op) {
-            var s = sessions[op];
-            var card = '';
-            card += '<div class="session-card"><div class="session-card-header">' + op + '</div>';
-            fields.forEach(function (f) {
-                var val = s[f.key] || '';
-                var cls = val ? 'value' : 'value empty';
-                card += '<div class="session-field"><span class="label">' + f.label + '</span><span class="' + cls + '">' + (val || '---') + '</div>';
-            });
-            card += '</div>';
-            html1 += card;
-            html2 += card;
-        });
-        sessionList.innerHTML = html1;
-        sessionList2.innerHTML = html2;
-    }
-
-    function pollSessions() {
-        fetch('/api/sessions')
-            .then(function (r) { return r.json(); })
-            .then(renderSessions)
-            .catch(function () {});
-    }
-
     // --- EventSource (logs) ---
     const es = new EventSource('/logs/stream');
     es.addEventListener('init', function (e) {
@@ -286,9 +232,6 @@
     es.onerror = function () {
         countSpan.textContent = 'disconnected - reconnecting...';
     };
-
-    pollSessions();
-    setInterval(pollSessions, 2000);
 
     // --- Expose for onclick handlers in dynamically generated HTML ---
     window.completeBatch = completeBatch;

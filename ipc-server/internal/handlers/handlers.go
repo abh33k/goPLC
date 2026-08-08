@@ -130,10 +130,6 @@ func CompleteBatch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, statusOrOK(statusCode), resp)
 }
 
-func Sessions(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, session.Sessions())
-}
-
 func Batches(w http.ResponseWriter, r *http.Request) {
 	items, err := batches.List(bridge.LabelRoot())
 	if err != nil {

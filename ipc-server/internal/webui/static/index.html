@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>IPC Server</title>
-  <link rel="stylesheet" href="/static/style.css?v=2">
+  <link rel="stylesheet" href="/static/style.css?v=3">
 </head>
 <body>
   <div class="header">
@@ -21,7 +21,6 @@
   </div>
   <div class="tab-bar" id="tabBar">
     <span class="tab active" data-tab="logs">Logs</span>
-    <span class="tab" data-tab="sessions">Sessions</span>
     <span class="tab" data-tab="batches">Batches</span>
   </div>
   <div class="main">
@@ -32,26 +31,6 @@
           <span id="log-count"></span>
         </div>
         <div id="logs"></div>
-      </div>
-      <div class="session-panel">
-        <div class="session-header">
-          <span>Session State</span>
-          <span id="session-count"></span>
-        </div>
-        <div id="session-list">
-          <div class="session-empty">No active sessions</div>
-        </div>
-      </div>
-    </div>
-    <div id="tab-sessions" class="tab-content">
-      <div class="session-panel full">
-        <div class="session-header">
-          <span>Session State</span>
-          <span id="session-count2"></span>
-        </div>
-        <div id="session-list2">
-          <div class="session-empty">No active sessions</div>
-        </div>
       </div>
     </div>
     <div id="tab-batches" class="tab-content">
@@ -66,6 +45,6 @@
       </div>
     </div>
   </div>
-  <script src="/static/app.js?v=2"></script>
+  <script src="/static/app.js?v=3"></script>
 </body>
 </html>
