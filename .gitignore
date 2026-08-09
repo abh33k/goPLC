@@ -51,5 +51,7 @@ ipc-server/ipc
 linux-export
 python/.venv/
 samples/
+/go.mod
+/go.sum
 linux-export.tar.gz
 pki/

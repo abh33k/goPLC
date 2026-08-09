@@ -6,117 +6,112 @@ import (
 	"github.com/abheek/goPLC/ipc-server/internal/ipccore"
 )
 
-func (s *Server) dispatchLogin(args map[string]interface{}) (bool, string, string) {
+func (s *Server) dispatchLogin(args map[string]interface{}) (bool, string, string, ipccore.Request, ipccore.Result) {
 	req := ipccore.Request{
-		Operator: ipccore.NormalizeOperator(argString(args, "user")),
+		PLCID:    asString(args, "plcid", "plcID", "plc_id"),
 		User:     argString(args, "user"),
 		Password: argString(args, "password"),
 	}
-	res := 	core.Login(req)
+	res := core.Login(req)
 	succ, msg := buildResult(res)
-	return succ, msg, req.Operator
+	return succ, msg, req.PLCID, req, res
 }
 
-func (s *Server) dispatchLogout(args map[string]interface{}) (bool, string, string) {
+func (s *Server) dispatchLogout(args map[string]interface{}) (bool, string, string, ipccore.Request, ipccore.Result) {
 	req := ipccore.Request{
-		Operator: ipccore.NormalizeOperator(argString(args, "operator")),
+		PLCID: asString(args, "plcid", "plcID", "plc_id"),
 	}
-	res := 	core.Logout(req)
+	res := core.Logout(req)
 	succ, msg := buildResult(res)
-	return succ, msg, req.Operator
+	return succ, msg, req.PLCID, req, res
 }
 
-func (s *Server) dispatchSelectOBD(args map[string]interface{}) (bool, string, string) {
+func (s *Server) dispatchSelectOBD(args map[string]interface{}) (bool, string, string, ipccore.Request, ipccore.Result) {
 	req := ipccore.Request{
-		Operator: ipccore.NormalizeOperator(argString(args, "operator")),
-		OBD:      argString(args, "obd"),
-		WKST:     argString(args, "workstation"),
+		PLCID: asString(args, "plcid", "plcID", "plc_id"),
+		OBD:   argString(args, "obd"),
+		WKST:  argString(args, "workstation"),
 	}
-	res := 	core.SelectOBD(req)
+	res := core.SelectOBD(req)
 	succ, msg := buildResult(res)
-	return succ, msg, req.Operator
+	return succ, msg, req.PLCID, req, res
 }
 
-func (s *Server) dispatchPrintSample(args map[string]interface{}) (bool, string, string) {
+func (s *Server) dispatchPrintSample(args map[string]interface{}) (bool, string, string, ipccore.Request, ipccore.Result) {
 	req := ipccore.Request{
-		Operator: ipccore.NormalizeOperator(argString(args, "operator")),
+		PLCID: asString(args, "plcid", "plcID", "plc_id"),
 	}
-	res := 	core.PrintSample(req)
+	res := core.PrintSample(req)
 	succ, msg := buildResult(res)
-	return succ, msg, req.Operator
+	return succ, msg, req.PLCID, req, res
 }
 
-func (s *Server) dispatchConfirmSample(args map[string]interface{}) (bool, string, string) {
+func (s *Server) dispatchConfirmSample(args map[string]interface{}) (bool, string, string, ipccore.Request, ipccore.Result) {
 	req := ipccore.Request{
-		Operator: ipccore.NormalizeOperator(argString(args, "operator")),
+		PLCID: asString(args, "plcid", "plcID", "plc_id"),
 	}
-	res := 	core.ConfirmSample(req)
+	res := core.ConfirmSample(req)
 	succ, msg := buildResult(res)
-	return succ, msg, req.Operator
+	return succ, msg, req.PLCID, req, res
 }
 
-func (s *Server) dispatchClearLine(args map[string]interface{}) (bool, string, string) {
+func (s *Server) dispatchClearLine(args map[string]interface{}) (bool, string, string, ipccore.Request, ipccore.Result) {
 	req := ipccore.Request{
-		Operator: ipccore.NormalizeOperator(argString(args, "operator")),
-		OBD:      argString(args, "obd"),
+		PLCID: asString(args, "plcid", "plcID", "plc_id"),
 	}
-	res := 	core.ClearLine(req)
+	res := core.ClearLine(req)
 	succ, msg := buildResult(res)
-	return succ, msg, req.Operator
+	return succ, msg, req.PLCID, req, res
 }
 
-func (s *Server) dispatchPreparePrint(args map[string]interface{}) (bool, string, string) {
+func (s *Server) dispatchPreparePrint(args map[string]interface{}) (bool, string, string, ipccore.Request, ipccore.Result) {
 	req := ipccore.Request{
-		Operator: ipccore.NormalizeOperator(argString(args, "operator")),
-		OBD:      argString(args, "obd"),
-		WKST:     argString(args, "workstation"),
-		MAT:      argString(args, "mat"),
-		LOT:      argString(args, "lot"),
-		QTY:      argString(args, "qty"),
+		PLCID: asString(args, "plcid", "plcID", "plc_id"),
+		MAT:   argString(args, "mat"),
+		LOT:   argString(args, "lot"),
+		QTY:   argString(args, "qty"),
 	}
-	res := 	core.PreparePrint(req)
+	res := core.PreparePrint(req)
 	succ, msg := buildResult(res)
-	return succ, msg, req.Operator
+	return succ, msg, req.PLCID, req, res
 }
 
-func (s *Server) dispatchPrintRequest(args map[string]interface{}) (bool, string, string) {
+func (s *Server) dispatchPrintRequest(args map[string]interface{}) (bool, string, string, ipccore.Request, ipccore.Result) {
 	flag := 0
 	if f := argString(args, "flag"); f != "" {
 		fmt.Sscanf(f, "%d", &flag)
 	}
 	req := ipccore.Request{
-		Operator: ipccore.NormalizeOperator(argString(args, "operator")),
-		BCID:     argString(args, "bcid"),
-		Flag:     flag,
+		PLCID: asString(args, "plcid", "plcID", "plc_id"),
+		Flag:  flag,
 	}
-	res := 	core.PrintRequest(req)
+	res := core.PrintRequest(req)
 	succ, msg := buildResult(res)
-	return succ, msg, req.Operator
+	return succ, msg, req.PLCID, req, res
 }
 
-func (s *Server) dispatchLabelApplied(args map[string]interface{}) (bool, string, string) {
+func (s *Server) dispatchLabelApplied(args map[string]interface{}) (bool, string, string, ipccore.Request, ipccore.Result) {
 	req := ipccore.Request{
-		Operator:  ipccore.NormalizeOperator(argString(args, "operator")),
-		LabelCode: argString(args, "labelCode"),
+		PLCID: asString(args, "plcid", "plcID", "plc_id"),
 	}
-	res := 	core.LabelApplied(req)
+	res := core.LabelApplied(req)
 	succ, msg := buildResult(res)
-	return succ, msg, req.Operator
+	return succ, msg, req.PLCID, req, res
 }
 
-func (s *Server) dispatchVerifyLabel(args map[string]interface{}) (bool, string, string) {
+func (s *Server) dispatchVerifyLabel(args map[string]interface{}) (bool, string, string, ipccore.Request, ipccore.Result) {
 	req := ipccore.Request{
-		Operator: ipccore.NormalizeOperator(argString(args, "operator")),
-		BC2D:     argString(args, "bc2d"),
+		PLCID: asString(args, "plcid", "plcID", "plc_id"),
+		BC2D:  argString(args, "bc2d"),
 	}
-	res := 	core.VerifyLabel(req)
+	res := core.VerifyLabel(req)
 	succ, msg := buildResult(res)
-	return succ, msg, req.Operator
+	return succ, msg, req.PLCID, req, res
 }
 
-func (s *Server) dispatchCompleteBatch() (bool, string, string) {
+func (s *Server) dispatchCompleteBatch() (bool, string, string, ipccore.Request, ipccore.Result) {
 	req := ipccore.Request{}
-	res := 	core.CompleteBatch(req)
+	res := core.CompleteBatch(req)
 	succ, msg := buildResult(res)
-	return succ, msg, ""
+	return succ, msg, "", req, res
 }

@@ -77,7 +77,7 @@ func Login(w http.ResponseWriter, r *http.Request) {
 
 	rawUser := asString(payload, "USER", "user")
 	req := ipccore.Request{
-		Operator: ipccore.NormalizeOperator(rawUser),
+		PLCID:    asString(payload, "PLCID", "plcId", "plc_id", "plcid"),
 		User:     rawUser,
 		Password: asString(payload, "PSWD", "pswd", "password"),
 	}
@@ -92,7 +92,7 @@ func Logout(w http.ResponseWriter, r *http.Request) {
 	}
 
 	req := ipccore.Request{
-		Operator: ipccore.NormalizeOperator(asString(payload, "OPERATOR", "operator")),
+		PLCID: asString(payload, "PLCID", "plcId", "plc_id", "plcid"),
 	}
 	res := core.Logout(req)
 	writeResult(w, res)
@@ -105,9 +105,9 @@ func SelectOBD(w http.ResponseWriter, r *http.Request) {
 	}
 
 	req := ipccore.Request{
-		Operator: ipccore.NormalizeOperator(asString(payload, "OPERATOR", "operator")),
-		OBD:      asString(payload, "OBD", "obd"),
-		WKST:     asString(payload, "WKST", "wkst"),
+		PLCID: asString(payload, "PLCID", "plcId", "plc_id", "plcid"),
+		OBD:   asString(payload, "OBD", "obd"),
+		WKST:  asString(payload, "WKST", "wkst"),
 	}
 	res := core.SelectOBD(req)
 	writeResult(w, res)
@@ -120,7 +120,7 @@ func PrintSample(w http.ResponseWriter, r *http.Request) {
 	}
 
 	req := ipccore.Request{
-		Operator: ipccore.NormalizeOperator(asString(payload, "OPERATOR", "operator")),
+		PLCID: asString(payload, "PLCID", "plcId", "plc_id", "plcid"),
 	}
 	res := core.PrintSample(req)
 	writeResult(w, res)
@@ -133,7 +133,7 @@ func ConfirmSample(w http.ResponseWriter, r *http.Request) {
 	}
 
 	req := ipccore.Request{
-		Operator: ipccore.NormalizeOperator(asString(payload, "OPERATOR", "operator")),
+		PLCID: asString(payload, "PLCID", "plcId", "plc_id", "plcid"),
 	}
 	res := core.ConfirmSample(req)
 	writeResult(w, res)
@@ -146,8 +146,7 @@ func ClearLine(w http.ResponseWriter, r *http.Request) {
 	}
 
 	req := ipccore.Request{
-		Operator: ipccore.NormalizeOperator(asString(payload, "OPERATOR", "operator")),
-		OBD:      asString(payload, "OBD", "obd"),
+		PLCID: asString(payload, "PLCID", "plcId", "plc_id", "plcid"),
 	}
 	res := core.ClearLine(req)
 	writeResult(w, res)
@@ -160,13 +159,11 @@ func PreparePrint(w http.ResponseWriter, r *http.Request) {
 	}
 
 	req := ipccore.Request{
-		Context:  r.Context(),
-		Operator: ipccore.NormalizeOperator(asString(payload, "OPERATOR", "operator")),
-		OBD:      asString(payload, "OBD", "obd"),
-		WKST:     asString(payload, "WKST", "wkst"),
-		MAT:      asString(payload, "MAT", "mat"),
-		LOT:      asString(payload, "LOT", "lot"),
-		QTY:      asString(payload, "QTY", "qty"),
+		Context: r.Context(),
+		PLCID:   asString(payload, "PLCID", "plcId", "plc_id", "plcid"),
+		MAT:     asString(payload, "MAT", "mat"),
+		LOT:     asString(payload, "LOT", "lot"),
+		QTY:     asString(payload, "QTY", "qty"),
 	}
 	res := core.PreparePrint(req)
 	writeResult(w, res)
@@ -190,9 +187,8 @@ func PrintRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	req := ipccore.Request{
-		Operator: ipccore.NormalizeOperator(asString(payload, "OPERATOR", "operator")),
-		BCID:     asString(payload, "BCID", "bcid"),
-		Flag:     flag,
+		PLCID: asString(payload, "PLCID", "plcId", "plc_id", "plcid"),
+		Flag:  flag,
 	}
 	res := core.PrintRequest(req)
 	writeResult(w, res)
@@ -205,10 +201,7 @@ func LabelApplied(w http.ResponseWriter, r *http.Request) {
 	}
 
 	req := ipccore.Request{
-		Operator:  ipccore.NormalizeOperator(asString(payload, "OPERATOR", "operator")),
-		OBD:       asString(payload, "OBD", "obd"),
-		BCID:      asString(payload, "BCID", "bcid"),
-		LabelCode: asString(payload, "LABEL_CODE", "labelCode", "BC2D"),
+		PLCID: asString(payload, "PLCID", "plcId", "plc_id", "plcid"),
 	}
 	res := core.LabelApplied(req)
 	writeResult(w, res)
@@ -221,10 +214,8 @@ func VerifyLabel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	req := ipccore.Request{
-		Operator: ipccore.NormalizeOperator(asString(payload, "OPERATOR", "operator")),
-		OBD:      asString(payload, "OBD", "obd"),
-		BCID:     asString(payload, "BCID", "bcid"),
-		BC2D:     asString(payload, "BC2D", "bc2d"),
+		PLCID: asString(payload, "PLCID", "plcId", "plc_id", "plcid"),
+		BC2D:  asString(payload, "BC2D", "bc2d"),
 	}
 	res := core.VerifyLabel(req)
 	writeResult(w, res)

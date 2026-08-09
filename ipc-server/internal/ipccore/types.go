@@ -6,8 +6,8 @@ import (
 )
 
 type Request struct {
-	Context context.Context
-	Operator string
+	Context  context.Context
+	PLCID    string
 	User     string
 	Password string
 	OBD      string
@@ -17,7 +17,6 @@ type Request struct {
 	LOT      string
 	QTY      string
 	Flag     int
-	LabelCode string
 	BC2D     string
 }
 

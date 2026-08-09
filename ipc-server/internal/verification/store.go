@@ -158,24 +158,33 @@ func (s *Store) TrackPrint(bcid, obd string, seq int) error {
 	return s.writeLedgerLocked(*ledger)
 }
 
-func (s *Store) ApplyLabel(bcid, obd, labelCode string) error {
+// ApplyNext records the application of the first printed-not-applied label and
+// returns its code. The single robot arm applies labels in print order, so the
+// next label to be pasted is always the earliest sequence that has been printed
+// but not yet applied. This is correct under pipelining where the print of
+// label N+1 completes before label N is pasted.
+func (s *Store) ApplyNext(bcid, obd string) (string, error) {
 	mu.Lock()
 	defer mu.Unlock()
 
 	ledger, err := s.readLedgerLocked(bcid, obd)
 	if err != nil {
-		return fmt.Errorf("no ledger for BCID %s", bcid)
+		return "", fmt.Errorf("no ledger for BCID %s", bcid)
 	}
 
 	now := time.Now()
 	for i := range ledger.Labels {
-		if ledger.Labels[i].LabelCode == labelCode {
-			ledger.Labels[i].Applied = append(ledger.Labels[i].Applied, now)
-			ledger.UpdatedAt = now
-			return s.writeLedgerLocked(*ledger)
+		if len(ledger.Labels[i].Prints) == 0 || len(ledger.Labels[i].Applied) > 0 {
+			continue
 		}
+		ledger.Labels[i].Applied = append(ledger.Labels[i].Applied, now)
+		ledger.UpdatedAt = now
+		if err := s.writeLedgerLocked(*ledger); err != nil {
+			return "", err
+		}
+		return ledger.Labels[i].LabelCode, nil
 	}
-	return fmt.Errorf("label code %s not found", labelCode)
+	return "", fmt.Errorf("no printed label awaiting application for BCID %s", bcid)
 }
 
 func (s *Store) CurrentSeq(bcid string) int {

@@ -23,6 +23,7 @@ import (
 	"github.com/awcullen/opcua/ua"
 
 	"github.com/abheek/goPLC/ipc-server/internal/bridge"
+	"github.com/abheek/goPLC/ipc-server/internal/ipccore"
 	"github.com/abheek/goPLC/ipc-server/internal/session"
 	"github.com/abheek/goPLC/ipc-server/internal/verification"
 )
@@ -284,69 +285,74 @@ func (s *Server) executeCommand() {
 
 	var success bool
 	var message string
-	var operator string
+	var sessionKey string
+	var req ipccore.Request
+	var res ipccore.Result
 
 	switch strings.ToLower(cmdType) {
 	case "login":
-		success, message, operator = s.dispatchLogin(args)
+		success, message, sessionKey, req, res = s.dispatchLogin(args)
 	case "logout":
-		success, message, operator = s.dispatchLogout(args)
+		success, message, sessionKey, req, res = s.dispatchLogout(args)
 	case "selectobd":
-		success, message, operator = s.dispatchSelectOBD(args)
+		success, message, sessionKey, req, res = s.dispatchSelectOBD(args)
 	case "printsample":
-		success, message, operator = s.dispatchPrintSample(args)
+		success, message, sessionKey, req, res = s.dispatchPrintSample(args)
 	case "confirmsample":
-		success, message, operator = s.dispatchConfirmSample(args)
+		success, message, sessionKey, req, res = s.dispatchConfirmSample(args)
 	case "clearline":
-		success, message, operator = s.dispatchClearLine(args)
+		success, message, sessionKey, req, res = s.dispatchClearLine(args)
 	case "prepareprint":
-		success, message, operator = s.dispatchPreparePrint(args)
+		success, message, sessionKey, req, res = s.dispatchPreparePrint(args)
 	case "printrequest":
-		success, message, operator = s.dispatchPrintRequest(args)
+		success, message, sessionKey, req, res = s.dispatchPrintRequest(args)
 	case "labelapplied":
-		success, message, operator = s.dispatchLabelApplied(args)
+		success, message, sessionKey, req, res = s.dispatchLabelApplied(args)
 	case "verifylabel":
-		success, message, operator = s.dispatchVerifyLabel(args)
+		success, message, sessionKey, req, res = s.dispatchVerifyLabel(args)
 	case "completebatch":
-		success, message, operator = s.dispatchCompleteBatch()
+		success, message, sessionKey, req, res = s.dispatchCompleteBatch()
 	default:
 		message = fmt.Sprintf(`{"success":false,"message":"unknown command: %s"}`, cmdType)
 	}
 
 	s.setResp(reqID, success, message)
-	s.syncState(operator)
+	s.syncState(sessionKey, req, res)
 }
 
-func (s *Server) syncState(operator string) {
-	if operator == "" {
-		return
-	}
-	sess := session.Get(operator)
+func (s *Server) syncState(plcID string, req ipccore.Request, res ipccore.Result) {
+	sess := session.Get(plcID)
 	if sess == nil {
 		return
 	}
-	s.setState("operator", sess.User)
+	s.setState("operator", sess.Operator)
+	s.setState("workstation", sess.WKST)
 	s.setState("obd", sess.OBD)
 	s.setState("bcid", sess.BCID)
-	s.setState("workstation", sess.Workstation)
-	s.setState("mat", sess.Material)
-	s.setState("lot", sess.Lot)
-	qty, _ := strconv.Atoi(sess.LabelQty)
-	s.setState("quantity", int32(qty))
+	s.setState("mat", sess.MAT)
+	s.setState("lot", sess.LOT)
+	if sess.QTY != "" {
+		if qty, err := strconv.Atoi(sess.QTY); err == nil {
+			s.setState("quantity", int32(qty))
+		}
+	}
 	s.setState("clear_id", sess.ClearID)
 	s.setState("sample_confirmed", sess.SampleConfirmed)
+	s.setState("labels_printed", int32(sess.LabelsPrinted))
+	s.setState("labels_total", int32(0))
 
-	if sess.BCID != "" {
+	if sess.BCID != "" && sess.OBD != "" {
 		root := bridge.LabelRoot()
-		store := verification.New(root)
-		s.setState("labels_printed", int32(store.CurrentSeq(sess.BCID)))
 		lblPath := filepath.Join(root, sess.OBD, sess.BCID, sess.BCID+".lbl")
 		if codes, err := verification.ParseLBL(lblPath); err == nil {
 			s.setState("labels_total", int32(len(codes)))
 		}
-	} else {
-		s.setState("labels_printed", int32(0))
-		s.setState("labels_total", int32(0))
+	}
+
+	if res.Success && res.Data != nil {
+		if clearID, ok := res.Data["clear_id"].(string); ok && clearID != "" {
+			s.setState("clear_id", clearID)
+		}
 	}
 }
 

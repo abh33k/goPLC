@@ -19,18 +19,20 @@ type IPCResult struct {
 	Data    map[string]interface{}
 }
 
-// IPCProvider is satisfied by both the real HTTP client and test fakes.
+// IPCProvider is satisfied by both the real HTTP client and test fakes. Every
+// call identifies the calling PLC by its IPC-facing ID (plc.M1/plc.M2); the IPC
+// server resolves operator and batch context from the session keyed by that ID.
 type IPCProvider interface {
-	Login(username, password string) IPCResult
-	Logout(username string) IPCResult
-	SelectOBD(operator, obd, workstation string) IPCResult
-	PrintSample(operator, obd, workstation string) IPCResult
-	ConfirmSample(operator, obd, workstation string) IPCResult
-	LineClear(operator, obd, workstation string) IPCResult
-	PreparePrint(operator, obd, workstation, mat, lot string, quantity int32) IPCResult
-	VerifyLabel(operator, obd, bcid, bc2d string) IPCResult
-	PrintRequest(operator string, flag int) IPCResult
-	LabelApplied(operator, obd, bcid, labelCode string) IPCResult
+	Login(plcID, username, password string) IPCResult
+	Logout(plcID string) IPCResult
+	SelectOBD(plcID, obd, workstation string) IPCResult
+	PrintSample(plcID string) IPCResult
+	ConfirmSample(plcID string) IPCResult
+	LineClear(plcID string) IPCResult
+	PreparePrint(plcID, mat, lot string, quantity int32) IPCResult
+	VerifyLabel(plcID, bc2d string) IPCResult
+	PrintRequest(plcID string, flag int) IPCResult
+	LabelApplied(plcID string) IPCResult
 }
 
 var ipc IPCProvider = &httpIPC{}
@@ -95,60 +97,56 @@ func (c *httpIPC) call(endpoint string, payload map[string]interface{}) IPCResul
 	return IPCResult{Success: success, Message: message, Data: result}
 }
 
-func (c *httpIPC) Login(username, password string) IPCResult {
-	return c.call("/ipc/IPCLogin", map[string]interface{}{"USER": username, "PSWD": password})
+func (c *httpIPC) Login(plcID, username, password string) IPCResult {
+	return c.call("/ipc/IPCLogin", map[string]interface{}{"PLCID": plcID, "USER": username, "PSWD": password})
 }
 
-func (c *httpIPC) Logout(username string) IPCResult {
-	return c.call("/ipc/IPCLogout", map[string]interface{}{"OPERATOR": username})
+func (c *httpIPC) Logout(plcID string) IPCResult {
+	return c.call("/ipc/IPCLogout", map[string]interface{}{"PLCID": plcID})
 }
 
-func (c *httpIPC) SelectOBD(operator, obd, workstation string) IPCResult {
-	return c.call("/ipc/IPCSelectOBD", map[string]interface{}{"OPERATOR": operator, "OBD": obd, "WKST": workstation})
+func (c *httpIPC) SelectOBD(plcID, obd, workstation string) IPCResult {
+	return c.call("/ipc/IPCSelectOBD", map[string]interface{}{"PLCID": plcID, "OBD": obd, "WKST": workstation})
 }
 
-func (c *httpIPC) PrintSample(operator, obd, workstation string) IPCResult {
-	return c.call("/ipc/IPCPrintSample", map[string]interface{}{"OPERATOR": operator, "OBD": obd, "WKST": workstation})
+func (c *httpIPC) PrintSample(plcID string) IPCResult {
+	return c.call("/ipc/IPCPrintSample", map[string]interface{}{"PLCID": plcID})
 }
 
-func (c *httpIPC) ConfirmSample(operator, obd, workstation string) IPCResult {
-	return c.call("/ipc/IPCConfirmSample", map[string]interface{}{"OPERATOR": operator, "OBD": obd, "WKST": workstation})
+func (c *httpIPC) ConfirmSample(plcID string) IPCResult {
+	return c.call("/ipc/IPCConfirmSample", map[string]interface{}{"PLCID": plcID})
 }
 
-func (c *httpIPC) LineClear(operator, obd, workstation string) IPCResult {
-	return c.call("/ipc/IPCClearLine", map[string]interface{}{"OPERATOR": operator, "OBD": obd, "WKST": workstation})
+func (c *httpIPC) LineClear(plcID string) IPCResult {
+	return c.call("/ipc/IPCClearLine", map[string]interface{}{"PLCID": plcID})
 }
 
-func (c *httpIPC) PreparePrint(operator, obd, workstation, mat, lot string, quantity int32) IPCResult {
+func (c *httpIPC) PreparePrint(plcID, mat, lot string, quantity int32) IPCResult {
 	return c.call("/ipc/IPCPreparePrint", map[string]interface{}{
-		"OPERATOR": operator,
-		"OBD":      obd,
-		"WKST":     workstation,
-		"MAT":      mat,
-		"LOT":      lot,
-		"QTY":      fmt.Sprintf("%d", quantity),
+		"PLCID": plcID,
+		"MAT":   mat,
+		"LOT":   lot,
+		"QTY":   fmt.Sprintf("%d", quantity),
 	})
 }
 
-func (c *httpIPC) VerifyLabel(operator, obd, bcid, bc2d string) IPCResult {
+func (c *httpIPC) VerifyLabel(plcID, bc2d string) IPCResult {
 	return c.call("/ipc/IPCVerifyLabel", map[string]interface{}{
-		"OPERATOR": operator,
-		"OBD":      obd,
-		"BCID":     bcid,
-		"BC2D":     bc2d,
+		"PLCID": plcID,
+		"BC2D":  bc2d,
 	})
 }
 
-func (c *httpIPC) PrintRequest(operator string, flag int) IPCResult {
-	return c.call("/ipc/IPCPrintRequest", map[string]interface{}{"OPERATOR": operator, "FLAG": flag})
+func (c *httpIPC) PrintRequest(plcID string, flag int) IPCResult {
+	return c.call("/ipc/IPCPrintRequest", map[string]interface{}{
+		"PLCID": plcID,
+		"FLAG":  flag,
+	})
 }
 
-func (c *httpIPC) LabelApplied(operator, obd, bcid, labelCode string) IPCResult {
+func (c *httpIPC) LabelApplied(plcID string) IPCResult {
 	return c.call("/ipc/IPCLabelApplied", map[string]interface{}{
-		"OPERATOR":   operator,
-		"OBD":        obd,
-		"BCID":       bcid,
-		"LABEL_CODE": labelCode,
+		"PLCID": plcID,
 	})
 }
 
@@ -160,84 +158,85 @@ func (e *Engine) ipcAllowed() bool {
 	return !e.hasActiveFault(types.DeviceIPC)
 }
 
+// ipcID returns the IPC-facing PLC identifier used by the IPC server's session
+// store. Internal state keeps "PLC1"/"PLC2"; only the IPC wire protocol uses
+// the plc.M1/plc.M2 names.
+func (e *Engine) ipcID() string {
+	switch e.engineType {
+	case EngineTypePLC1:
+		return "plc.M1"
+	case EngineTypePLC2:
+		return "plc.M2"
+	}
+	return ""
+}
+
 func (e *Engine) IPCLogin(username, password string) bool {
 	if !e.ipcAllowed() {
 		return false
 	}
-	return ipc.Login(username, password).Success
+	return ipc.Login(e.ipcID(), username, password).Success
 }
 
-func (e *Engine) IPCLogout(username string) bool {
+func (e *Engine) IPCLogout() bool {
 	if !e.ipcAllowed() {
 		return false
 	}
-	return ipc.Logout(username).Success
+	return ipc.Logout(e.ipcID()).Success
 }
 
 func (e *Engine) IPCSelectOBD(obd, workstation string) bool {
 	if !e.ipcAllowed() {
 		return false
 	}
-	return ipc.SelectOBD(e.operatorName(), obd, workstation).Success
+	return ipc.SelectOBD(e.ipcID(), obd, workstation).Success
 }
 
-func (e *Engine) IPCPrintSample(obd, workstation string) bool {
+func (e *Engine) IPCPrintSample() bool {
 	if !e.ipcAllowed() {
 		return false
 	}
-	return ipc.PrintSample(e.operatorName(), obd, workstation).Success
+	return ipc.PrintSample(e.ipcID()).Success
 }
 
-func (e *Engine) IPCConfirmSample(obd, workstation string) bool {
+func (e *Engine) IPCConfirmSample() bool {
 	if !e.ipcAllowed() {
 		return false
 	}
-	return ipc.ConfirmSample(e.operatorName(), obd, workstation).Success
+	return ipc.ConfirmSample(e.ipcID()).Success
 }
 
-func (e *Engine) IPCLineClear(obd, workstation string) IPCResult {
+func (e *Engine) IPCLineClear() IPCResult {
 	if !e.ipcAllowed() {
 		return IPCResult{Success: false, Message: "IPC connection fault"}
 	}
-	return ipc.LineClear(e.operatorName(), obd, workstation)
+	return ipc.LineClear(e.ipcID())
 }
 
-func (e *Engine) IPCPreparePrint(obd, workstation, mat, lot string, quantity int32) IPCResult {
+func (e *Engine) IPCPreparePrint(mat, lot string, quantity int32) IPCResult {
 	if !e.ipcAllowed() {
 		return IPCResult{Success: false, Message: "IPC connection fault"}
 	}
-	return ipc.PreparePrint(e.operatorName(), obd, workstation, mat, lot, quantity)
+	return ipc.PreparePrint(e.ipcID(), mat, lot, quantity)
 }
 
 func (e *Engine) IPCVerifyLabel(bc2d string) bool {
 	if !e.ipcAllowed() {
 		return false
 	}
-	e.mu.RLock()
-	obd, bcid := e.state.Batch.OBD, e.state.Batch.BCID
-	e.mu.RUnlock()
-	return ipc.VerifyLabel(e.operatorName(), obd, bcid, bc2d).Success
+	return ipc.VerifyLabel(e.ipcID(), bc2d).Success
 }
 
-func (e *Engine) IPCLabelApplied(labelCode string) bool {
+func (e *Engine) IPCLabelApplied() bool {
 	if !e.ipcAllowed() {
 		return false
 	}
-	e.mu.RLock()
-	obd, bcid := e.state.Batch.OBD, e.state.Batch.BCID
-	e.mu.RUnlock()
-	return ipc.LabelApplied(e.operatorName(), obd, bcid, labelCode).Success
+	return ipc.LabelApplied(e.ipcID()).Success
 }
 
 func (e *Engine) IPCPrintRequest(flag int) IPCResult {
 	if !e.ipcAllowed() {
 		return IPCResult{Success: false, Message: "IPC connection fault"}
 	}
-	return ipc.PrintRequest(e.operatorName(), flag)
-}
-
-func (e *Engine) operatorName() string {
-	e.mu.RLock()
-	defer e.mu.RUnlock()
-	return e.state.Operator.Username
+	return ipc.PrintRequest(e.ipcID(), flag)
 }

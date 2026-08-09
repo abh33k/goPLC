@@ -120,13 +120,11 @@ type executeStats struct {
 // ipcTask is an asynchronous IPC call posted by the Execute controller. The
 // dispatcher goroutine runs it so a slow HTTP call never stalls the cell.
 type ipcTask struct {
-	kind     int
-	operator string
-	flag     int
-	code     string
-	boxID    int
-	obd      string
-	bcid     string
+	kind  int
+	plcID string
+	flag  int
+	code  string
+	boxID int
 }
 
 // ipcReply carries the dispatcher result back to the scan tick.
@@ -384,11 +382,11 @@ func (e *Engine) ipcDispatcher() {
 			var res IPCResult
 			switch t.kind {
 			case ipcTaskPrint:
-				res = ipc.PrintRequest(t.operator, t.flag)
+				res = ipc.PrintRequest(t.plcID, t.flag)
 			case ipcTaskVerify:
-				res = ipc.VerifyLabel(t.operator, t.obd, t.bcid, t.code)
+				res = ipc.VerifyLabel(t.plcID, t.code)
 			case ipcTaskApply:
-				res = ipc.LabelApplied(t.operator, t.obd, t.bcid, t.code)
+				res = ipc.LabelApplied(t.plcID)
 			}
 			select {
 			case e.ipcReplies <- ipcReply{kind: t.kind, res: res, boxID: t.boxID}:
@@ -401,24 +399,21 @@ func (e *Engine) ipcDispatcher() {
 	}
 }
 
-func (e *Engine) postPrint(op string, flag int) {
+func (e *Engine) postPrint(flag int) {
 	select {
-	case e.ipcTasks <- ipcTask{kind: ipcTaskPrint, operator: op, flag: flag}:
+	case e.ipcTasks <- ipcTask{kind: ipcTaskPrint, plcID: e.ipcID(), flag: flag}:
 		log.Printf("PLC ASYNC → postPrint FLAG=%d %s", flag, e.state.PLCID)
 	default:
 	}
 }
 
-func (e *Engine) postVerify(op, code string) {
-	e.postVerifyForBox(op, 0, code)
+func (e *Engine) postVerify(code string) {
+	e.postVerifyForBox(0, code)
 }
 
-func (e *Engine) postVerifyForBox(op string, boxID int, code string) {
-	e.mu.RLock()
-	obd, bcid := e.state.Batch.OBD, e.state.Batch.BCID
-	e.mu.RUnlock()
+func (e *Engine) postVerifyForBox(boxID int, code string) {
 	select {
-	case e.ipcTasks <- ipcTask{kind: ipcTaskVerify, operator: op, code: code, boxID: boxID, obd: obd, bcid: bcid}:
+	case e.ipcTasks <- ipcTask{kind: ipcTaskVerify, plcID: e.ipcID(), code: code, boxID: boxID}:
 		if boxID != 0 {
 			log.Printf("PLC ASYNC → postVerify boxID=%d code=%s", boxID, code)
 		}
@@ -426,13 +421,10 @@ func (e *Engine) postVerifyForBox(op string, boxID int, code string) {
 	}
 }
 
-func (e *Engine) postApply(op, code string) {
-	e.mu.RLock()
-	obd, bcid := e.state.Batch.OBD, e.state.Batch.BCID
-	e.mu.RUnlock()
+func (e *Engine) postApply() {
 	select {
-	case e.ipcTasks <- ipcTask{kind: ipcTaskApply, operator: op, code: code, obd: obd, bcid: bcid}:
-		log.Printf("PLC ASYNC → postApply code=%s %s", code, e.state.PLCID)
+	case e.ipcTasks <- ipcTask{kind: ipcTaskApply, plcID: e.ipcID()}:
+		log.Printf("PLC ASYNC → postApply %s", e.state.PLCID)
 	default:
 	}
 }
@@ -447,13 +439,13 @@ func (e *Engine) SetVerificationCallback(fn func(boxID int, passed bool)) {
 
 // VerifyScannedBox makes M2 responsible for every box that crosses its
 // scanner while keeping the IPC request asynchronous. The verification IPC
-// call is attributed to M2's own operator/session.
+// call is attributed to M2's own PLC session.
 func (e *Engine) VerifyScannedBox(scan cell.ScanEvent) {
 	code := scan.BC2D
 	if !scan.ReadOK {
 		code = ""
 	}
-	e.postVerifyForBox(e.operatorName(), scan.BoxID, code)
+	e.postVerifyForBox(scan.BoxID, code)
 }
 
 func (e *Engine) scanCycle() {
@@ -629,7 +621,6 @@ func (e *Engine) executeTick() {
 
 	notify := ex.notify
 	ex.notify = false
-	op := e.state.Operator.Username
 	e.state.ElapsedTimeMs++
 
 	// Apply pending printer and robot outputs decided from the previous tick.
@@ -693,8 +684,8 @@ func (e *Engine) executeTick() {
 
 	scanEvents := c.Advance(time.Millisecond)
 
-	for _, ev := range c.DrainAppliedEvents() {
-		e.postApply(op, ev.LabelCode)
+	for range c.DrainAppliedEvents() {
+		e.postApply()
 	}
 
 	// Edge detection and fault latches.
@@ -738,16 +729,16 @@ func (e *Engine) executeTick() {
 		case ex.firstPrint:
 			ex.firstPrint = false
 			ex.pendingPrint = true
-			e.postPrint(op, 1)
+			e.postPrint(1)
 		case ex.plateEmptyEdge:
 			ex.plateEmptyEdge = false
 			ex.pendingPrint = true
-			e.postPrint(op, 1)
+			e.postPrint(1)
 		case ex.needReprint:
 			ex.needReprint = false
 			ex.reprint = true
 			ex.pendingPrint = true
-			e.postPrint(op, 0)
+			e.postPrint(0)
 		}
 	}
 
@@ -968,7 +959,7 @@ func (e *Engine) SelectOBD(obd, workstation string) error {
 }
 
 func (e *Engine) PrintSample() error {
-	if !e.IPCPrintSample(e.state.Batch.OBD, e.state.Batch.Workstation) {
+	if !e.IPCPrintSample() {
 		return &PLCError{Code: 1007, Message: "IPC rejected print sample"}
 	}
 	log.Printf("PLC STATE → PrintSample")
@@ -976,7 +967,7 @@ func (e *Engine) PrintSample() error {
 }
 
 func (e *Engine) ConfirmSample() error {
-	if !e.IPCConfirmSample(e.state.Batch.OBD, e.state.Batch.Workstation) {
+	if !e.IPCConfirmSample() {
 		return &PLCError{Code: 1011, Message: "IPC rejected confirm sample"}
 	}
 
@@ -996,12 +987,7 @@ func (e *Engine) ConfirmSample() error {
 }
 
 func (e *Engine) ClearLine() error {
-	e.mu.RLock()
-	obd := e.state.Batch.OBD
-	workstation := e.state.Batch.Workstation
-	e.mu.RUnlock()
-
-	result := e.IPCLineClear(obd, workstation)
+	result := e.IPCLineClear()
 	if !result.Success {
 		return &PLCError{Code: 1012, Message: "IPC rejected line clear"}
 	}
@@ -1041,7 +1027,7 @@ func (e *Engine) PreparePrint(mat, lot string, quantity int32) error {
 		}
 	}
 
-	result := e.IPCPreparePrint(e.state.Batch.OBD, e.state.Batch.Workstation, mat, lot, quantity)
+	result := e.IPCPreparePrint(mat, lot, quantity)
 	if !result.Success {
 		return &PLCError{Code: 1010, Message: "IPC rejected prepare print"}
 	}
@@ -1200,9 +1186,8 @@ func (e *Engine) EmergencyStop() error {
 		e.execute.active = false
 	}
 	if e.cell != nil {
-		op := e.state.Operator.Username
-		for _, ev := range e.cell.DrainAppliedEvents() {
-			e.postApply(op, ev.LabelCode)
+		for range e.cell.DrainAppliedEvents() {
+			e.postApply()
 		}
 		e.cell.Reset()
 		e.cell.SetAutoFeed(true)

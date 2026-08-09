@@ -1,6 +1,6 @@
 module github.com/abheek/goPLC/ipc-server
 
-go 1.23
+go 1.26.0
 
 require (
 	github.com/abheek/goPLC/shared v0.0.0

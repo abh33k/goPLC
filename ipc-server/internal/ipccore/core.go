@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/abheek/goPLC/ipc-server/internal/batches"
@@ -20,7 +21,19 @@ import (
 	"github.com/abheek/goPLC/ipc-server/internal/verification"
 )
 
-type Core struct{}
+// batchContext is the current production batch. It is the single source of
+// truth for verification: M1 prepares it on PreparePrint and M2 verifies
+// against it, so neither PLC needs to carry batch parameters around.
+type batchContext struct {
+	OBD, BCID, WKST, MAT, LOT string
+	QTY                       int
+	Operator                  string
+}
+
+type Core struct {
+	mu          sync.Mutex
+	activeBatch *batchContext
+}
 
 func New() *Core {
 	return &Core{}
@@ -50,7 +63,23 @@ func pickString(m map[string]interface{}, keys ...string) string {
 	return ""
 }
 
+// requireSession returns the live session for the PLC, or a hard 401 when the
+// PLC has not logged in.
+func requireSession(plcID string) (*session.Session, Result) {
+	if plcID == "" {
+		return nil, resultFail(http.StatusBadRequest, "PLCID required")
+	}
+	sess := session.Get(plcID)
+	if sess == nil {
+		return nil, resultFail(http.StatusUnauthorized, "login required")
+	}
+	return sess, Result{Success: true}
+}
+
 func (c *Core) Login(req Request) Result {
+	if req.PLCID == "" {
+		return resultFail(http.StatusBadRequest, "PLCID field required")
+	}
 	if req.User == "" || req.Password == "" {
 		return resultFail(http.StatusBadRequest, "USER and PASSWORD fields required")
 	}
@@ -75,8 +104,8 @@ func (c *Core) Login(req Request) Result {
 	var resp map[string]interface{}
 	if json.Unmarshal(respBody, &resp) == nil {
 		if ok, _ := resp["success"].(bool); ok {
-			session.Set(operatorID, &session.Session{User: operatorID})
-			logx.Infof("LOGIN: session created key=%q User=%q", operatorID, operatorID)
+			session.Reset(req.PLCID, &session.Session{Operator: operatorID})
+			logx.Infof("LOGIN: session created key=%q Operator=%q", req.PLCID, operatorID)
 			return resultOK("login successful", nil)
 		}
 	}
@@ -95,30 +124,29 @@ func (c *Core) Login(req Request) Result {
 }
 
 func (c *Core) Logout(req Request) Result {
-	op := req.Operator
-	if op == "" {
-		return resultFail(http.StatusBadRequest, "OPERATOR field required")
+	if req.PLCID == "" {
+		return resultFail(http.StatusBadRequest, "PLCID field required")
 	}
-	session.Delete(op)
-	logx.Infof("LOGOUT: session removed for operator=%q", op)
+	session.Delete(req.PLCID)
+	logx.Infof("LOGOUT: session removed for plcID=%q", req.PLCID)
 	return resultOK("logged out", nil)
 }
 
 func (c *Core) SelectOBD(req Request) Result {
-	if req.Operator == "" || req.OBD == "" {
-		return resultFail(http.StatusBadRequest, "OPERATOR and OBD required")
+	sess, res := requireSession(req.PLCID)
+	if !res.Success {
+		return res
 	}
-
-	sess := session.Get(req.Operator)
-	if sess == nil {
-		logx.Errorf("SelectOBD: session not found for operator=%q, available sessions: %v", req.Operator, session.Keys())
-		return resultFail(http.StatusUnauthorized, "session not found, please login first")
+	if req.OBD == "" {
+		return resultFail(http.StatusBadRequest, "OBD required")
 	}
 
 	payload := map[string]interface{}{
-		"OPERATOR": sess.User,
+		"OPERATOR": sess.Operator,
 		"OBD":      req.OBD,
-		"WKST":     req.WKST,
+	}
+	if req.WKST != "" {
+		payload["WKST"] = req.WKST
 	}
 
 	respBody, status, err := bridge.Forward("JnJSearchOBD", mustJSON(payload))
@@ -129,10 +157,11 @@ func (c *Core) SelectOBD(req Request) Result {
 	var resp map[string]interface{}
 	if json.Unmarshal(respBody, &resp) == nil {
 		if ok, _ := resp["success"].(bool); ok {
-			sess.Workstation = req.WKST
-			sess.OBD = req.OBD
-			session.Set(req.Operator, sess)
-			logx.Infof("SelectOBD: session updated WKST=%s OBD=%s for operator=%s", sess.Workstation, sess.OBD, req.Operator)
+			session.Update(req.PLCID, func(s *session.Session) {
+				s.OBD = req.OBD
+				s.WKST = req.WKST
+			})
+			logx.Infof("SelectOBD: OBD=%s WKST=%s plcID=%s operator=%s", req.OBD, req.WKST, req.PLCID, sess.Operator)
 			return resultOK("OBD selected", nil)
 		}
 	}
@@ -149,19 +178,20 @@ func (c *Core) SelectOBD(req Request) Result {
 }
 
 func (c *Core) PrintSample(req Request) Result {
-	if req.Operator == "" {
-		return resultFail(http.StatusBadRequest, "OPERATOR required")
+	sess, res := requireSession(req.PLCID)
+	if !res.Success {
+		return res
 	}
-
-	sess := session.Get(req.Operator)
-	if sess == nil {
-		logx.Errorf("PrintSample: session not found for operator=%q, available sessions: %v", req.Operator, session.Keys())
-		return resultFail(http.StatusUnauthorized, "session not found, please login first")
+	if sess.WKST == "" {
+		return resultFail(http.StatusBadRequest, "WKST required (select OBD first)")
+	}
+	if sess.OBD == "" {
+		return resultFail(http.StatusBadRequest, "OBD required (select OBD first)")
 	}
 
 	payload := map[string]interface{}{
-		"OPERATOR": sess.User,
-		"WKST":     sess.Workstation,
+		"OPERATOR": sess.Operator,
+		"WKST":     sess.WKST,
 		"OBD":      sess.OBD,
 	}
 
@@ -174,13 +204,13 @@ func (c *Core) PrintSample(req Request) Result {
 	if json.Unmarshal(respBody, &resp) == nil {
 		if ok, _ := resp["success"].(bool); ok {
 			if zpl, _ := resp["printstream"].(string); zpl != "" {
-				printerAddr := bridge.PrinterAddress(sess.Workstation)
+				printerAddr := bridge.PrinterAddress(sess.WKST)
 				if printerAddr != "" {
 					if pErr := printer.SendToPrinter(printerAddr, []byte(zpl)); pErr != nil {
 						logx.Errorf("PrintSample: print error: %v", pErr)
 					}
 				} else {
-					logx.Warnf("PrintSample: no printer configured for workstation %q", sess.Workstation)
+					logx.Warnf("PrintSample: no printer configured for workstation %q", sess.WKST)
 				}
 			}
 			return resultOK("sample label printed", nil)
@@ -194,46 +224,33 @@ func (c *Core) PrintSample(req Request) Result {
 }
 
 func (c *Core) ConfirmSample(req Request) Result {
-	if req.Operator == "" {
-		return resultFail(http.StatusBadRequest, "OPERATOR required")
+	sess, res := requireSession(req.PLCID)
+	if !res.Success {
+		return res
 	}
 
-	sess := session.Get(req.Operator)
-	if sess == nil {
-		return resultFail(http.StatusUnauthorized, "session not found, please login first")
-	}
-
-	sess.SampleConfirmed = true
-	session.Set(req.Operator, sess)
-	logx.Infof("ConfirmSample: sample confirmed for operator=%s OBD=%s", req.Operator, sess.OBD)
-	return resultOK("sample print confirmed", nil)
+	session.Update(req.PLCID, func(s *session.Session) {
+		s.SampleConfirmed = true
+	})
+	logx.Infof("ConfirmSample: sample confirmed plcID=%s operator=%s", req.PLCID, sess.Operator)
+	return resultOK("sample print confirmed", map[string]interface{}{"sample_confirmed": true})
 }
 
 func (c *Core) ClearLine(req Request) Result {
-	if req.Operator == "" {
-		return resultFail(http.StatusBadRequest, "OPERATOR required")
+	sess, res := requireSession(req.PLCID)
+	if !res.Success {
+		return res
 	}
-
-	sess := session.Get(req.Operator)
-	if sess == nil {
-		logx.Errorf("ClearLine: session not found for operator=%q, available sessions: %v", req.Operator, session.Keys())
-		return resultFail(http.StatusUnauthorized, "session not found, please login first")
-	}
-
-	obd := req.OBD
-	if obd == "" {
-		obd = sess.OBD
-	}
-	if obd == "" {
-		return resultFail(http.StatusBadRequest, "OBD required")
+	if sess.OBD == "" {
+		return resultFail(http.StatusBadRequest, "OBD required (select OBD first)")
 	}
 
 	payload := map[string]interface{}{
-		"OPERATOR": sess.User,
-		"OBD":      obd,
+		"OPERATOR": sess.Operator,
+		"OBD":      sess.OBD,
 	}
-	if sess.Workstation != "" {
-		payload["WKST"] = sess.Workstation
+	if sess.WKST != "" {
+		payload["WKST"] = sess.WKST
 	}
 
 	respBody, status, err := bridge.Forward("JnJConfirmClearance", mustJSON(payload))
@@ -245,9 +262,10 @@ func (c *Core) ClearLine(req Request) Result {
 	if json.Unmarshal(respBody, &resp) == nil {
 		if ok, _ := resp["success"].(bool); ok {
 			clearID := pickString(resp, "clear_id", "CLEAR_ID", "clearId")
-			sess.ClearID = clearID
-			session.Set(req.Operator, sess)
-			logx.Infof("ClearLine: session updated clear_id=%s for operator=%s", clearID, req.Operator)
+			session.Update(req.PLCID, func(s *session.Session) {
+				s.ClearID = clearID
+			})
+			logx.Infof("ClearLine: clear_id=%s plcID=%s operator=%s", clearID, req.PLCID, sess.Operator)
 			return resultOK("line cleared", map[string]interface{}{"clear_id": clearID})
 		}
 	}
@@ -264,33 +282,20 @@ func (c *Core) ClearLine(req Request) Result {
 }
 
 func (c *Core) PreparePrint(req Request) Result {
-	if req.Operator == "" {
-		return resultFail(http.StatusBadRequest, "OPERATOR required")
+	sess, res := requireSession(req.PLCID)
+	if !res.Success {
+		return res
 	}
 
-	sess := session.Get(req.Operator)
-	if sess == nil {
-		logx.Errorf("PreparePrint: session not found for operator=%q, available sessions: %v", req.Operator, session.Keys())
-		return resultFail(http.StatusUnauthorized, "session not found, please login first")
-	}
-
-	updated := *sess
 	ctx := req.Context
 	if ctx == nil {
 		ctx = context.Background()
 	}
 
-	if req.WKST != "" {
-		updated.Workstation = req.WKST
-	}
-	if req.OBD != "" {
-		updated.OBD = req.OBD
-	}
-
 	payload := map[string]interface{}{
-		"OPERATOR": updated.User,
-		"WKST":     updated.Workstation,
-		"OBD":      updated.OBD,
+		"OPERATOR": sess.Operator,
+		"WKST":     sess.WKST,
+		"OBD":      sess.OBD,
 		"MAT":      req.MAT,
 		"LOT":      req.LOT,
 		"QTY":      req.QTY,
@@ -324,7 +329,7 @@ func (c *Core) PreparePrint(req Request) Result {
 
 	mat := pickString(resp, "MAT", "material_no")
 	lot := pickString(resp, "LOT", "lot", "batch_no")
-	qty := req.QTY
+	qtyStr := req.QTY
 	bcid := pickString(resp, "bcid", "BCID", "batchCardID")
 	downloadURL := pickString(resp, "download_url", "downloadUrl")
 
@@ -343,106 +348,99 @@ func (c *Core) PreparePrint(req Request) Result {
 	}
 
 	dl := downloader.New(remote, bridge.LabelRoot())
-	manifest, downloadErr := dl.Download(ctx, resolvedURL, updated.OBD, bcid)
+	manifest, downloadErr := dl.Download(ctx, resolvedURL, sess.OBD, bcid)
 	if downloadErr != nil {
 		logx.Errorf("PreparePrint: download error: %v", downloadErr)
 		return resultFail(http.StatusBadGateway, "label download failed: "+downloadErr.Error())
 	}
 
-	updated.Material = mat
-	updated.Lot = lot
-	updated.LabelQty = qty
-	updated.BCID = bcid
-
-	quantity, _ := strconv.Atoi(qty)
+	quantity, _ := strconv.Atoi(qtyStr)
 	if err := batches.WriteManifest(bridge.LabelRoot(), batches.Manifest{
-		OBD:             updated.OBD,
-		BCID:            updated.BCID,
-		Material:        updated.Material,
-		Lot:             updated.Lot,
+		OBD:             sess.OBD,
+		BCID:            bcid,
+		Material:        mat,
+		Lot:             lot,
 		Quantity:        quantity,
 		DownloadedAt:    time.Now(),
 		DownloadedFiles: manifest.Files,
 	}); err != nil {
 		logx.Errorf("PreparePrint: manifest error: %v", err)
-		_ = batches.Remove(bridge.LabelRoot(), updated.OBD, updated.BCID)
+		_ = batches.Remove(bridge.LabelRoot(), sess.OBD, bcid)
 		return resultFail(http.StatusInternalServerError, "batch manifest failed: "+err.Error())
 	}
 
-	session.Set(req.Operator, &updated)
-	logx.Infof("PreparePrint: downloaded %d files to %s", len(manifest.Files), manifest.Directory)
-	logx.Infof("PreparePrint: session updated WKST=%s OBD=%s BCID=%s MAT=%s LOT=%s QTY=%s for operator=%s",
-		updated.Workstation, updated.OBD, bcid, mat, lot, qty, req.Operator)
+	logx.Infof("PreparePrint: downloaded %d files to %s plcID=%s operator=%s", len(manifest.Files), manifest.Directory, req.PLCID, sess.Operator)
 
-	verifyReq := Request{Operator: req.Operator}
+	verifyReq := Request{
+		PLCID: req.PLCID,
+		OBD:   sess.OBD,
+		BCID:  bcid,
+		MAT:   mat,
+		LOT:   lot,
+	}
 	if vRes := c.PrepareVerify(verifyReq); !vRes.Success {
-		_ = batches.Remove(bridge.LabelRoot(), updated.OBD, updated.BCID)
+		_ = batches.Remove(bridge.LabelRoot(), sess.OBD, bcid)
 		return resultFail(http.StatusInternalServerError, "verify preparation failed: "+vRes.Message)
 	}
+
+	c.mu.Lock()
+	c.activeBatch = &batchContext{
+		OBD:      sess.OBD,
+		BCID:     bcid,
+		WKST:     sess.WKST,
+		MAT:      mat,
+		LOT:      lot,
+		QTY:      quantity,
+		Operator: sess.Operator,
+	}
+	c.mu.Unlock()
+
+	session.Update(req.PLCID, func(s *session.Session) {
+		s.BCID = bcid
+		s.MAT = mat
+		s.LOT = lot
+		s.QTY = qtyStr
+	})
 
 	return resultOK("print prepared", map[string]interface{}{"bcid": bcid})
 }
 
 func (c *Core) PrepareVerify(req Request) Result {
-	if req.Operator == "" {
-		return resultFail(http.StatusBadRequest, "OPERATOR required")
+	sess, res := requireSession(req.PLCID)
+	if !res.Success {
+		return res
 	}
 
-	sess := session.Get(req.Operator)
-	if sess == nil {
-		logx.Errorf("PrepareVerify: session not found for operator=%q", req.Operator)
-		return resultFail(http.StatusUnauthorized, "session not found, please login first")
-	}
-
-	updated := *sess
-	if req.OBD != "" {
-		updated.OBD = req.OBD
-	}
-	if req.BCID != "" {
-		updated.BCID = req.BCID
-	}
-	if req.MAT != "" {
-		updated.Material = req.MAT
-	}
-	if req.LOT != "" {
-		updated.Lot = req.LOT
-	}
-
-	if updated.OBD == "" || updated.BCID == "" {
-		return resultFail(http.StatusBadRequest, "no active print batch found, run PreparePrint first")
+	if req.OBD == "" || req.BCID == "" {
+		return resultFail(http.StatusBadRequest, "OBD and BCID required")
 	}
 
 	root := bridge.LabelRoot()
-	lblPath := filepath.Join(root, updated.OBD, updated.BCID, updated.BCID+".lbl")
+	lblPath := filepath.Join(root, req.OBD, req.BCID, req.BCID+".lbl")
 	codes, err := verification.ParseLBL(lblPath)
 	if err != nil {
 		return resultFail(http.StatusNotFound, "label code file not found")
 	}
 
-	if err := verification.New(root).Prepare(updated.BCID, updated.OBD, updated.Material, updated.Lot, codes); err != nil {
+	if err := verification.New(root).Prepare(req.BCID, req.OBD, req.MAT, req.LOT, codes); err != nil {
 		return resultFail(http.StatusInternalServerError, err.Error())
 	}
 
-	session.Set(req.Operator, &updated)
-	logx.Infof("PrepareVerify: loaded %d label codes for BCID=%s OBD=%s operator=%s", len(codes), updated.BCID, updated.OBD, req.Operator)
+	logx.Infof("PrepareVerify: loaded %d label codes for BCID=%s OBD=%s plcID=%s operator=%s", len(codes), req.BCID, req.OBD, req.PLCID, sess.Operator)
 	return resultOK("prepared "+strconv.Itoa(len(codes))+" label codes for verification", nil)
 }
 
 func (c *Core) PrintRequest(req Request) Result {
-	if req.Operator == "" {
-		return resultFail(http.StatusBadRequest, "OPERATOR required")
+	sess, res := requireSession(req.PLCID)
+	if !res.Success {
+		return res
 	}
 
-	sess := session.Get(req.Operator)
-	if sess == nil {
-		logx.Errorf("PrintRequest: session not found for operator=%q", req.Operator)
-		return resultFail(http.StatusUnauthorized, "session not found, please login first")
-	}
 	if sess.OBD == "" || sess.BCID == "" {
-		return resultFail(http.StatusBadRequest, "no active print batch found, run PreparePrint first")
+		return resultFail(http.StatusBadRequest, "OBD and BCID required (prepare print first)")
 	}
-	if req.BCID != "" && req.BCID != sess.BCID {
-		return resultFail(http.StatusConflict, "session/batch mismatch")
+	if sess.WKST == "" {
+		return resultFail(http.StatusBadRequest, "WKST required (select OBD first)")
 	}
 
 	root := bridge.LabelRoot()
@@ -478,13 +476,13 @@ func (c *Core) PrintRequest(req Request) Result {
 	labelCode := codes[seq-1]
 	labelPath := filepath.Join(root, sess.OBD, sess.BCID, fmt.Sprintf("label-%d.prn", seq))
 	if content, readErr := os.ReadFile(labelPath); readErr == nil {
-		printerAddr := bridge.PrinterAddress(sess.Workstation)
+		printerAddr := bridge.PrinterAddress(sess.WKST)
 		if printerAddr != "" {
 			if pErr := printer.SendToPrinter(printerAddr, content); pErr != nil {
 				logx.Errorf("PrintRequest: print error: %v", pErr)
 			}
 		} else {
-			logx.Warnf("PrintRequest: no printer configured for workstation %q", sess.Workstation)
+			logx.Warnf("PrintRequest: no printer configured for workstation %q", sess.WKST)
 		}
 	} else {
 		logx.Warnf("PrintRequest: label file %s not found (simulated print)", labelPath)
@@ -493,9 +491,14 @@ func (c *Core) PrintRequest(req Request) Result {
 	if err := store.TrackPrint(sess.BCID, sess.OBD, seq); err != nil {
 		logx.Warnf("PrintRequest: failed to track print: %v", err)
 	}
-	logx.Infof("PrintRequest: BCID=%s OBD=%s seq=%d/%d labelCode=%s operator=%s", sess.BCID, sess.OBD, seq, labelsTotal, labelCode, req.Operator)
 
-	return resultOK("print job sent to WS "+sess.Workstation, map[string]interface{}{
+	session.Update(req.PLCID, func(s *session.Session) {
+		s.LabelsPrinted = seq
+		s.BatchComplete = seq >= labelsTotal
+	})
+	logx.Infof("PrintRequest: BCID=%s OBD=%s seq=%d/%d labelCode=%s plcID=%s operator=%s", sess.BCID, sess.OBD, seq, labelsTotal, labelCode, req.PLCID, sess.Operator)
+
+	return resultOK("print job sent to WS "+sess.WKST, map[string]interface{}{
 		"seq":           seq,
 		"labelCode":     labelCode,
 		"labelsPrinted": seq,
@@ -505,92 +508,55 @@ func (c *Core) PrintRequest(req Request) Result {
 }
 
 func (c *Core) LabelApplied(req Request) Result {
-	if req.Operator == "" {
-		return resultFail(http.StatusBadRequest, "OPERATOR required")
+	sess, res := requireSession(req.PLCID)
+	if !res.Success {
+		return res
 	}
 
-	obd := req.OBD
-	bcid := req.BCID
-
-	if obd == "" || bcid == "" {
-		sess := session.Get(req.Operator)
-		if sess == nil {
-			logx.Errorf("LabelApplied: session not found for operator=%q", req.Operator)
-			return resultFail(http.StatusUnauthorized, "session not found, please login first")
-		}
-		obd = sess.OBD
-		bcid = sess.BCID
+	if sess.OBD == "" || sess.BCID == "" {
+		return resultFail(http.StatusBadRequest, "OBD and BCID required (prepare print first)")
 	}
 
-	if obd == "" || bcid == "" {
-		return resultFail(http.StatusBadRequest, "no active print batch found")
-	}
-
-	if req.LabelCode == "" {
-		return resultFail(http.StatusOK, "no label code provided")
-	}
-
-	if err := verification.New(bridge.LabelRoot()).ApplyLabel(bcid, obd, req.LabelCode); err != nil {
+	code, err := verification.New(bridge.LabelRoot()).ApplyNext(sess.BCID, sess.OBD)
+	if err != nil {
 		return resultFail(http.StatusOK, err.Error())
 	}
-	return resultOK("label apply recorded", nil)
+	logx.Infof("LabelApplied: code=%s BCID=%s OBD=%s plcID=%s", code, sess.BCID, sess.OBD, req.PLCID)
+	return resultOK("label apply recorded", map[string]interface{}{"labelCode": code})
 }
 
 func (c *Core) VerifyLabel(req Request) Result {
-	if req.Operator == "" {
-		return resultFail(http.StatusBadRequest, "OPERATOR required")
+	sess, res := requireSession(req.PLCID)
+	if !res.Success {
+		return res
 	}
 
-	obd := req.OBD
-	bcid := req.BCID
-
-	if obd == "" || bcid == "" {
-		sess := session.Get(req.Operator)
-		if sess == nil {
-			logx.Errorf("VerifyLabel: session not found for operator=%q", req.Operator)
-			return resultFail(http.StatusUnauthorized, "session not found, please login first")
-		}
-		obd = sess.OBD
-		bcid = sess.BCID
+	c.mu.Lock()
+	batch := c.activeBatch
+	c.mu.Unlock()
+	if batch == nil {
+		return resultFail(http.StatusBadRequest, "no active batch (prepare print first)")
 	}
 
-	if obd == "" || bcid == "" {
-		return resultFail(http.StatusBadRequest, "no active print batch found")
-	}
-
-	logx.Infof("IPCVerifyCalled {\"BC2D\":%q,\"OPERATOR\":%q}", req.BC2D, req.Operator)
+	logx.Infof("IPCVerifyCalled {\"BC2D\":%q,\"OPERATOR\":%q}", req.BC2D, sess.Operator)
 
 	if req.BC2D == "" {
 		return resultOK("no label code read", nil)
 	}
 
-	if err := verification.New(bridge.LabelRoot()).Verify(bcid, obd, req.BC2D); err != nil {
+	if err := verification.New(bridge.LabelRoot()).Verify(batch.BCID, batch.OBD, req.BC2D); err != nil {
 		return resultFail(http.StatusOK, err.Error())
 	}
 	return resultOK("label verification accepted", nil)
 }
 
 func (c *Core) CompleteBatch(req Request) Result {
-	obd := req.OBD
-	bcid := req.BCID
-
-	if obd == "" || bcid == "" {
-		for _, key := range session.Keys() {
-			sess := session.Get(key)
-			if sess != nil && sess.BCID != "" {
-				obd = sess.OBD
-				bcid = sess.BCID
-				break
-			}
-		}
-	}
-
-	if obd == "" || bcid == "" {
-		return resultFail(http.StatusBadRequest, "OBD and BCID required and no active batch found")
+	if req.OBD == "" || req.BCID == "" {
+		return resultFail(http.StatusBadRequest, "OBD and BCID required")
 	}
 
 	root := bridge.LabelRoot()
-	completions, err := verification.New(root).VerifiedCodes(bcid, obd)
+	completions, err := verification.New(root).VerifiedCodes(req.BCID, req.OBD)
 	if err != nil || len(completions) == 0 {
 		return resultOK("no verified labels to sync", map[string]interface{}{
 			"synced": 0,
@@ -599,12 +565,12 @@ func (c *Core) CompleteBatch(req Request) Result {
 	}
 
 	forwardPayload := map[string]interface{}{
-		"OBD":         obd,
-		"BCID":        bcid,
+		"OBD":         req.OBD,
+		"BCID":        req.BCID,
 		"completions": completions,
 	}
 
-	logx.Infof("CompleteBatch: -> SERVER JnJConfirmCompletion: obd=%s bcid=%s completions=%d", obd, bcid, len(completions))
+	logx.Infof("CompleteBatch: -> SERVER JnJConfirmCompletion: obd=%s bcid=%s completions=%d", req.OBD, req.BCID, len(completions))
 	respBody, status, fErr := bridge.Forward("JnJConfirmCompletion", mustJSON(forwardPayload))
 	if fErr != nil {
 		return resultFail(http.StatusBadGateway, "sync failed to reach remote server")
@@ -619,7 +585,7 @@ func (c *Core) CompleteBatch(req Request) Result {
 	}
 
 	if success {
-		dir := filepath.Join(root, obd, bcid)
+		dir := filepath.Join(root, req.OBD, req.BCID)
 		if err := os.RemoveAll(dir); err != nil {
 			logx.Errorf("CompleteBatch: remove batch directory: %v", err)
 		}
