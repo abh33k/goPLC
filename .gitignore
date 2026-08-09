@@ -49,3 +49,7 @@ plc-simulator/plc
 plc-simulator/hmi
 ipc-server/ipc
 linux-export
+python/.venv/
+samples/
+linux-export.tar.gz
+pki/
