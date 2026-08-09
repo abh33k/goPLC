@@ -541,7 +541,7 @@ func (c *Core) VerifyLabel(req Request) Result {
 	logx.Infof("IPCVerifyCalled {\"BC2D\":%q,\"OPERATOR\":%q}", req.BC2D, sess.Operator)
 
 	if req.BC2D == "" {
-		return resultOK("no label code read", nil)
+		return resultFail(http.StatusBadRequest, "no label code read")
 	}
 
 	if err := verification.New(bridge.LabelRoot()).Verify(batch.BCID, batch.OBD, req.BC2D); err != nil {
