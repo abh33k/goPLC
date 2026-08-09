@@ -13,6 +13,7 @@ for i in 1 2 3 4 5 6 7 8 9 10; do
 done
 
 echo "Building IPC server..."
+export PATH=/usr/local/go/bin:$PATH
 GOTOOLCHAIN=local go build -o bin/ipcserver ./ipc-server/cmd/ipc
 
 clear

@@ -13,7 +13,7 @@ GOOS=linux GOARCH=amd64 GOTOOLCHAIN=local go build -ldflags="$LDFLAGS" -o "$OUT/
 
 echo "Building ipcserver (linux)..."
 cd ipc-server
-GOWORK=off GOOS=linux GOARCH=amd64 GOTOOLCHAIN=local go build -mod=vendor -ldflags="$LDFLAGS" -o "../$OUT/ipcserver" ./cmd/ipc
+GOWORK=off GOOS=linux GOARCH=amd64 go build -ldflags="$LDFLAGS" -o "../$OUT/ipcserver" ./cmd/ipc
 cd /home/abheek/projects/goPLC
 
 echo "Building lms (linux)..."
@@ -30,7 +30,7 @@ cp plc-simulator/web/static/preset.ini "$OUT/plc-simulator/web/static/"
 cp plc-simulator/web/static/js/app.js "$OUT/plc-simulator/web/static/js/"
 cp plc-simulator/web/static/assets/*.svg "$OUT/plc-simulator/web/static/assets/"
 
-cp scripts/test_opcua.py "$OUT/"
+cp python/test_opcua.py "$OUT/"
 cat > "$OUT/requirements.txt" << 'REQ'
 asyncua>=1.1
 REQ

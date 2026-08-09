@@ -39,7 +39,6 @@ func TestNewMuxRegistersRoutes(t *testing.T) {
 		"/ipc/IPCConfirmSample",
 		"/ipc/IPCClearLine",
 		"/ipc/IPCPreparePrint",
-		"/ipc/IPCPrepareVerify",
 		"/ipc/IPCVerifyLabel",
 		"/ipc/IPCLabelApplied",
 		"/ipc/IPCPrintRequest",

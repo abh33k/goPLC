@@ -16,7 +16,6 @@ type simIPC struct {
 	total    map[string]int
 	flags    map[string][]int
 	verifies map[string][]string
-	prepares map[string][]string
 	applies  map[string][]string
 }
 
@@ -30,7 +29,6 @@ func (s *simIPC) reset() {
 	s.total = map[string]int{}
 	s.flags = map[string][]int{}
 	s.verifies = map[string][]string{}
-	s.prepares = map[string][]string{}
 	s.applies = map[string][]string{}
 }
 
@@ -54,14 +52,6 @@ func (s *simIPC) verifiesFor(operator string) []string {
 	defer s.mu.Unlock()
 	result := make([]string, len(s.verifies[operator]))
 	copy(result, s.verifies[operator])
-	return result
-}
-
-func (s *simIPC) preparesFor(operator string) []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	result := make([]string, len(s.prepares[operator]))
-	copy(result, s.prepares[operator])
 	return result
 }
 
@@ -99,16 +89,6 @@ func (s *simIPC) LineClear(operator, obd, workstation string) IPCResult {
 
 func (s *simIPC) PreparePrint(operator, obd, workstation, mat, lot string, quantity int32) IPCResult {
 	return IPCResult{Success: true, Message: "print prepared", Data: map[string]interface{}{"bcid": "SIM-BCID"}}
-}
-
-func (s *simIPC) PrepareVerify(operator, obd, bcid, mat, lot string) IPCResult {
-	s.mu.Lock()
-	if s.prepares == nil {
-		s.prepares = map[string][]string{}
-	}
-	s.prepares[operator] = append(s.prepares[operator], bcid)
-	s.mu.Unlock()
-	return IPCResult{Success: true, Message: "verify prepared"}
 }
 
 func (s *simIPC) VerifyLabel(operator, bc2d string) IPCResult {

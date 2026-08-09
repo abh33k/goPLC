@@ -107,16 +107,6 @@ func TestHTTPIPCRequestContracts(t *testing.T) {
 			wantResult: IPCResult{Success: true, Message: "print prepared"},
 		},
 		{
-			name:     "prepare verify",
-			path:     "/ipc/IPCPrepareVerify",
-			wantBody: map[string]interface{}{"OPERATOR": "OPERATOR", "OBD": "OBD-001"},
-			response: map[string]interface{}{"success": true, "message": "verification prepared"},
-			call: func(c *httpIPC) IPCResult {
-				return c.PrepareVerify("OPERATOR", "OBD-001", "", "", "")
-			},
-			wantResult: IPCResult{Success: true, Message: "verification prepared"},
-		},
-		{
 			name:     "verify label",
 			path:     "/ipc/IPCVerifyLabel",
 			wantBody: map[string]interface{}{"OPERATOR": "OPERATOR", "BC2D": "LABEL-001"},

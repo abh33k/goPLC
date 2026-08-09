@@ -1097,9 +1097,6 @@ func (e *Engine) prepareVerifyLocal() error {
 }
 
 func (e *Engine) PrepareVerify() error {
-	if !e.IPCPrepareVerify(e.state.Batch.OBD) {
-		return &PLCError{Code: 1014, Message: "IPC rejected prepare verify"}
-	}
 	log.Printf("PLC STATE → PrepareVerify")
 	return e.prepareVerifyLocal()
 }

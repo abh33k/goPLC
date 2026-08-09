@@ -2,18 +2,12 @@ package engine
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"os"
-	"sync"
 	"time"
-
-	"github.com/gopcua/opcua"
-	"github.com/gopcua/opcua/ua"
 
 	"github.com/abheek/goPLC/shared/types"
 )
@@ -34,7 +28,6 @@ type IPCProvider interface {
 	ConfirmSample(operator, obd, workstation string) IPCResult
 	LineClear(operator, obd, workstation string) IPCResult
 	PreparePrint(operator, obd, workstation, mat, lot string, quantity int32) IPCResult
-	PrepareVerify(operator, obd, bcid, mat, lot string) IPCResult
 	VerifyLabel(operator, bc2d string) IPCResult
 	PrintRequest(operator string, flag int) IPCResult
 	LabelApplied(operator, labelCode string) IPCResult
@@ -49,13 +42,6 @@ func SetIPCForTesting(p IPCProvider) IPCProvider {
 	previous := ipc
 	ipc = p
 	return previous
-}
-
-func ipcEndpoint() string {
-	if v := os.Getenv("IPC_OPCUA_ENDPOINT"); v != "" {
-		return v
-	}
-	return "opc.tcp://localhost:4842"
 }
 
 func ipcBaseURL() string {
@@ -144,20 +130,6 @@ func (c *httpIPC) PreparePrint(operator, obd, workstation, mat, lot string, quan
 	})
 }
 
-func (c *httpIPC) PrepareVerify(operator, obd, bcid, mat, lot string) IPCResult {
-	payload := map[string]interface{}{"OPERATOR": operator, "OBD": obd}
-	if bcid != "" {
-		payload["BCID"] = bcid
-	}
-	if mat != "" {
-		payload["MAT"] = mat
-	}
-	if lot != "" {
-		payload["LOT"] = lot
-	}
-	return c.call("/ipc/IPCPrepareVerify", payload)
-}
-
 func (c *httpIPC) VerifyLabel(operator, bc2d string) IPCResult {
 	return c.call("/ipc/IPCVerifyLabel", map[string]interface{}{"OPERATOR": operator, "BC2D": bc2d})
 }
@@ -168,188 +140,6 @@ func (c *httpIPC) PrintRequest(operator string, flag int) IPCResult {
 
 func (c *httpIPC) LabelApplied(operator, labelCode string) IPCResult {
 	return c.call("/ipc/IPCLabelApplied", map[string]interface{}{"OPERATOR": operator, "LABEL_CODE": labelCode})
-}
-
-// --- OPC UA client ---
-
-type opcuaIPC struct {
-	mu        sync.Mutex
-	client    *opcua.Client
-	connected bool
-	reqID     int32
-}
-
-func (c *opcuaIPC) ensureConn() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.connected && c.client != nil {
-		return true
-	}
-	ctx := context.Background()
-	cl, err := opcua.NewClient(ipcEndpoint(), opcua.SecurityMode(ua.MessageSecurityModeNone))
-	if err != nil {
-		log.Printf("OPC UA client create error: %v", err)
-		return false
-	}
-	if err := cl.Connect(ctx); err != nil {
-		log.Printf("OPC UA client connect error: %v", err)
-		return false
-	}
-	c.client = cl
-	c.connected = true
-	return true
-}
-
-func (c *opcuaIPC) nextReqID() int32 {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.reqID++
-	return c.reqID
-}
-
-func (c *opcuaIPC) call(cmdType string, args map[string]interface{}) IPCResult {
-	if !c.ensureConn() {
-		return IPCResult{Success: false, Message: "OPC UA IPC connection failed"}
-	}
-	ctx := context.Background()
-	reqID := c.nextReqID()
-	argsJSON, _ := json.Marshal(args)
-
-	// Write command
-	for range 3 { // retry
-		_ = c.writeVar(ctx, "cmd/type", cmdType)
-		_ = c.writeVar(ctx, "cmd/args", string(argsJSON))
-		_ = c.writeVar(ctx, "cmd/req_id", reqID)
-		time.Sleep(50 * time.Millisecond)
-
-		// Poll response
-		for i := 0; i < 100; i++ {
-			respID, _ := c.readVar(ctx, "resp/req_id")
-			if rid, ok := respID.(int32); ok && rid == reqID {
-				success, _ := c.readVar(ctx, "resp/success")
-				message, _ := c.readVar(ctx, "resp/message")
-				msg := ""
-				if m, ok := message.(string); ok {
-					msg = m
-				}
-				succ := false
-				if s, ok := success.(bool); ok {
-					succ = s
-				}
-				// Try to parse message as JSON for Data
-				var data map[string]interface{}
-				if msg != "" {
-					json.Unmarshal([]byte(msg), &data)
-				}
-				return IPCResult{Success: succ, Message: msg, Data: data}
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
-	return IPCResult{Success: false, Message: "OPC UA IPC timeout"}
-}
-
-func (c *opcuaIPC) writeVar(ctx context.Context, key string, value interface{}) error {
-	v, err := ua.NewVariant(value)
-	if err != nil {
-		return err
-	}
-	nodeID := ua.NewStringNodeID(2, key)
-	req := &ua.WriteRequest{
-		NodesToWrite: []*ua.WriteValue{
-			{
-				NodeID:      nodeID,
-				AttributeID: ua.AttributeIDValue,
-				Value: &ua.DataValue{
-					Value: v,
-				},
-			},
-		},
-	}
-	_, err = c.client.Write(ctx, req)
-	return err
-}
-
-func (c *opcuaIPC) readVar(ctx context.Context, key string) (interface{}, error) {
-	nodeID := ua.NewStringNodeID(2, key)
-	req := &ua.ReadRequest{
-		MaxAge: 0,
-		NodesToRead: []*ua.ReadValueID{
-			{NodeID: nodeID, AttributeID: ua.AttributeIDValue},
-		},
-	}
-	resp, err := c.client.Read(ctx, req)
-	if err != nil {
-		return nil, err
-	}
-	if len(resp.Results) > 0 {
-		return resp.Results[0].Value.Value(), nil
-	}
-	return nil, fmt.Errorf("no value for %s", key)
-}
-
-func (c *opcuaIPC) Login(username, password string) IPCResult {
-	return c.call("login", map[string]interface{}{"user": username, "password": password})
-}
-
-func (c *opcuaIPC) Logout(username string) IPCResult {
-	return c.call("logout", map[string]interface{}{"operator": username})
-}
-
-func (c *opcuaIPC) SelectOBD(operator, obd, workstation string) IPCResult {
-	return c.call("selectobd", map[string]interface{}{
-		"operator": operator, "obd": obd, "workstation": workstation,
-	})
-}
-
-func (c *opcuaIPC) PrintSample(operator, obd, workstation string) IPCResult {
-	return c.call("printsample", map[string]interface{}{
-		"operator": operator, "obd": obd, "workstation": workstation,
-	})
-}
-
-func (c *opcuaIPC) ConfirmSample(operator, obd, workstation string) IPCResult {
-	return c.call("confirmsample", map[string]interface{}{
-		"operator": operator, "obd": obd, "workstation": workstation,
-	})
-}
-
-func (c *opcuaIPC) LineClear(operator, obd, workstation string) IPCResult {
-	return c.call("clearline", map[string]interface{}{
-		"operator": operator, "obd": obd, "workstation": workstation,
-	})
-}
-
-func (c *opcuaIPC) PreparePrint(operator, obd, workstation, mat, lot string, quantity int32) IPCResult {
-	return c.call("prepareprint", map[string]interface{}{
-		"operator": operator, "obd": obd, "workstation": workstation,
-		"mat": mat, "lot": lot, "qty": fmt.Sprintf("%d", quantity),
-	})
-}
-
-func (c *opcuaIPC) PrepareVerify(operator, obd, bcid, mat, lot string) IPCResult {
-	return c.call("prepareverify", map[string]interface{}{
-		"operator": operator, "obd": obd,
-		"bcid": bcid, "mat": mat, "lot": lot,
-	})
-}
-
-func (c *opcuaIPC) VerifyLabel(operator, bc2d string) IPCResult {
-	return c.call("verifylabel", map[string]interface{}{
-		"operator": operator, "bc2d": bc2d,
-	})
-}
-
-func (c *opcuaIPC) PrintRequest(operator string, flag int) IPCResult {
-	return c.call("printrequest", map[string]interface{}{
-		"operator": operator, "flag": fmt.Sprintf("%d", flag),
-	})
-}
-
-func (c *opcuaIPC) LabelApplied(operator, labelCode string) IPCResult {
-	return c.call("labelapplied", map[string]interface{}{
-		"operator": operator, "labelCode": labelCode,
-	})
 }
 
 // --- Engine wrappers (replaced ipc_sim.go) ---
@@ -407,16 +197,6 @@ func (e *Engine) IPCPreparePrint(obd, workstation, mat, lot string, quantity int
 		return IPCResult{Success: false, Message: "IPC connection fault"}
 	}
 	return ipc.PreparePrint(e.operatorName(), obd, workstation, mat, lot, quantity)
-}
-
-func (e *Engine) IPCPrepareVerify(obd string) bool {
-	if !e.ipcAllowed() {
-		return false
-	}
-	e.mu.RLock()
-	batch := e.state.Batch
-	e.mu.RUnlock()
-	return ipc.PrepareVerify(e.operatorName(), obd, batch.BCID, batch.Mat, batch.Lot).Success
 }
 
 func (e *Engine) IPCVerifyLabel(bc2d string) bool {

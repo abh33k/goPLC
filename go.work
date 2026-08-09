@@ -1,7 +1,7 @@
-go 1.22.0
+go 1.23
 
 use (
-	./shared
-	./plc-simulator
 	./ipc-server
+	./plc-simulator
+	./shared
 )

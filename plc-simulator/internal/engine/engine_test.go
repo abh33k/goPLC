@@ -495,12 +495,7 @@ func TestExecuteCycleCompletesQuantity(t *testing.T) {
 	if verifies := sim.verifiesFor("admin"); len(verifies) != 0 {
 		t.Errorf("Expected no verifications under M1's operator, got %d (%v)", len(verifies), verifies)
 	}
-	if prepares := sim.preparesFor("op2"); len(prepares) != 1 {
-		t.Errorf("Expected PrepareVerify under M2's operator, got %d (%v)", len(prepares), prepares)
-	}
-	if prepares := sim.preparesFor("admin"); len(prepares) != 0 {
-		t.Errorf("Expected no PrepareVerify under M1's operator, got %d (%v)", len(prepares), prepares)
-	}
+	
 }
 
 // TestM2StatsLiveMidCycle asserts that M2's scanned/passed counters reach

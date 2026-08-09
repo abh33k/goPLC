@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"flag"
 	"fmt"
 	"io"
@@ -10,8 +9,8 @@ import (
 	"os"
 
 	"github.com/abheek/goPLC/ipc-server/internal/bridge"
+	"github.com/abheek/goPLC/ipc-server/internal/handlers"
 	"github.com/abheek/goPLC/ipc-server/internal/logx"
-	"github.com/abheek/goPLC/ipc-server/internal/opcua"
 	"github.com/abheek/goPLC/shared/config"
 	"github.com/abheek/goPLC/shared/logging"
 )
@@ -41,9 +40,9 @@ func main() {
 	log.Printf("IPC server using remote server: %s", cfg.RemoteServer.URL)
 
 	if cfg.OpcUA.Port > 0 {
-		opcuaSrv := opcua.New(&opcua.Config{Port: cfg.OpcUA.Port})
+		opcuaSrv := handlers.NewOPCUAServer(&handlers.OPCUAConfig{Port: cfg.OpcUA.Port, PKIDir: "pki"})
 		go func() {
-			if err := opcuaSrv.Start(context.Background()); err != nil {
+			if err := opcuaSrv.Start(); err != nil {
 				log.Printf("OPC UA server error: %v", err)
 			}
 		}()

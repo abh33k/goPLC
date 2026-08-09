@@ -70,10 +70,6 @@ func (f *fakeIPC) PreparePrint(operator, obd, workstation, mat, lot string, quan
 	return engine.IPCResult{Success: true, Data: map[string]interface{}{"bcid": "SIM-BCID"}}
 }
 
-func (f *fakeIPC) PrepareVerify(operator, obd, bcid, mat, lot string) engine.IPCResult {
-	return engine.IPCResult{Success: true}
-}
-
 func (f *fakeIPC) VerifyLabel(operator, bc2d string) engine.IPCResult {
 	if bc2d == "" {
 		return engine.IPCResult{Success: false}

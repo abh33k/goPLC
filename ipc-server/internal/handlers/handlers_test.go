@@ -322,24 +322,6 @@ func TestLocalHandlersAndLogout(t *testing.T) {
 		t.Fatal("sample confirmation was not stored")
 	}
 
-	status, response = requestJSON(t, PrepareVerify, map[string]interface{}{"OPERATOR": "alice"})
-	if status.Code != http.StatusOK || response["success"] != true {
-		t.Fatalf("prepare verify response: status=%d response=%#v", status.Code, response)
-	}
-
-	status, response = requestJSON(t, VerifyLabel, map[string]interface{}{"OPERATOR": "alice", "BC2D": "LABEL-789"})
-	if status.Code != http.StatusOK || response["success"] != true {
-		t.Fatalf("verify response: status=%d response=%#v", status.Code, response)
-	}
-	status, response = requestJSON(t, VerifyLabel, map[string]interface{}{"OPERATOR": "alice", "BC2D": "LABEL-789"})
-	if status.Code != http.StatusOK || response["success"] != false {
-		t.Fatalf("duplicate verify response: status=%d response=%#v", status.Code, response)
-	}
-	status, response = requestJSON(t, VerifyLabel, map[string]interface{}{"OPERATOR": "alice", "BC2D": "UNKNOWN-LABEL"})
-	if status.Code != http.StatusOK || response["success"] != false {
-		t.Fatalf("unknown verify response: status=%d response=%#v", status.Code, response)
-	}
-
 	status, response = requestJSON(t, Logout, map[string]interface{}{"OPERATOR": "alice"})
 	if status.Code != http.StatusOK || response["success"] != true {
 		t.Fatalf("logout response: status=%d response=%#v", status.Code, response)
@@ -371,8 +353,8 @@ func TestPrintRequestContract(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, resp := requestJSON(t, PrepareVerify, map[string]interface{}{"OPERATOR": "alice"}); resp["success"] != true {
-		t.Fatalf("PrepareVerify: %#v", resp)
+	if err := verification.New(root).Prepare("BCID-PRINT", "OBD-PRINT", "", "", []string{"CODE-1", "CODE-2"}); err != nil {
+		t.Fatalf("Prepare verify data: %v", err)
 	}
 
 	status, response := requestJSON(t, PrintRequest, map[string]interface{}{"OPERATOR": "alice", "FLAG": 1})
@@ -466,8 +448,8 @@ func TestLabelApplied(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(batchDir, "BCID-APP.lbl"), []byte("CODE-1\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, resp := requestJSON(t, PrepareVerify, map[string]interface{}{"OPERATOR": "alice"}); resp["success"] != true {
-		t.Fatalf("PrepareVerify: %#v", resp)
+	if err := verification.New(root).Prepare("BCID-APP", "OBD-APP", "", "", []string{"CODE-1"}); err != nil {
+		t.Fatalf("Prepare verify data: %v", err)
 	}
 
 	status, response := requestJSON(t, LabelApplied, map[string]interface{}{"OPERATOR": "alice", "LABEL_CODE": "CODE-1"})
