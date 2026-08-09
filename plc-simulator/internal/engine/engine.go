@@ -125,6 +125,8 @@ type ipcTask struct {
 	flag     int
 	code     string
 	boxID    int
+	obd      string
+	bcid     string
 }
 
 // ipcReply carries the dispatcher result back to the scan tick.
@@ -384,9 +386,9 @@ func (e *Engine) ipcDispatcher() {
 			case ipcTaskPrint:
 				res = ipc.PrintRequest(t.operator, t.flag)
 			case ipcTaskVerify:
-				res = ipc.VerifyLabel(t.operator, t.code)
+				res = ipc.VerifyLabel(t.operator, t.obd, t.bcid, t.code)
 			case ipcTaskApply:
-				res = ipc.LabelApplied(t.operator, t.code)
+				res = ipc.LabelApplied(t.operator, t.obd, t.bcid, t.code)
 			}
 			select {
 			case e.ipcReplies <- ipcReply{kind: t.kind, res: res, boxID: t.boxID}:
@@ -412,8 +414,11 @@ func (e *Engine) postVerify(op, code string) {
 }
 
 func (e *Engine) postVerifyForBox(op string, boxID int, code string) {
+	e.mu.RLock()
+	obd, bcid := e.state.Batch.OBD, e.state.Batch.BCID
+	e.mu.RUnlock()
 	select {
-	case e.ipcTasks <- ipcTask{kind: ipcTaskVerify, operator: op, code: code, boxID: boxID}:
+	case e.ipcTasks <- ipcTask{kind: ipcTaskVerify, operator: op, code: code, boxID: boxID, obd: obd, bcid: bcid}:
 		if boxID != 0 {
 			log.Printf("PLC ASYNC → postVerify boxID=%d code=%s", boxID, code)
 		}
@@ -422,8 +427,11 @@ func (e *Engine) postVerifyForBox(op string, boxID int, code string) {
 }
 
 func (e *Engine) postApply(op, code string) {
+	e.mu.RLock()
+	obd, bcid := e.state.Batch.OBD, e.state.Batch.BCID
+	e.mu.RUnlock()
 	select {
-	case e.ipcTasks <- ipcTask{kind: ipcTaskApply, operator: op, code: code}:
+	case e.ipcTasks <- ipcTask{kind: ipcTaskApply, operator: op, code: code, obd: obd, bcid: bcid}:
 		log.Printf("PLC ASYNC → postApply code=%s %s", code, e.state.PLCID)
 	default:
 	}

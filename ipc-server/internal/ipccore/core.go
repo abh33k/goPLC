@@ -509,12 +509,20 @@ func (c *Core) LabelApplied(req Request) Result {
 		return resultFail(http.StatusBadRequest, "OPERATOR required")
 	}
 
-	sess := session.Get(req.Operator)
-	if sess == nil {
-		logx.Errorf("LabelApplied: session not found for operator=%q", req.Operator)
-		return resultFail(http.StatusUnauthorized, "session not found, please login first")
+	obd := req.OBD
+	bcid := req.BCID
+
+	if obd == "" || bcid == "" {
+		sess := session.Get(req.Operator)
+		if sess == nil {
+			logx.Errorf("LabelApplied: session not found for operator=%q", req.Operator)
+			return resultFail(http.StatusUnauthorized, "session not found, please login first")
+		}
+		obd = sess.OBD
+		bcid = sess.BCID
 	}
-	if sess.OBD == "" || sess.BCID == "" {
+
+	if obd == "" || bcid == "" {
 		return resultFail(http.StatusBadRequest, "no active print batch found")
 	}
 
@@ -522,7 +530,7 @@ func (c *Core) LabelApplied(req Request) Result {
 		return resultFail(http.StatusOK, "no label code provided")
 	}
 
-	if err := verification.New(bridge.LabelRoot()).ApplyLabel(sess.BCID, sess.OBD, req.LabelCode); err != nil {
+	if err := verification.New(bridge.LabelRoot()).ApplyLabel(bcid, obd, req.LabelCode); err != nil {
 		return resultFail(http.StatusOK, err.Error())
 	}
 	return resultOK("label apply recorded", nil)
@@ -533,12 +541,20 @@ func (c *Core) VerifyLabel(req Request) Result {
 		return resultFail(http.StatusBadRequest, "OPERATOR required")
 	}
 
-	sess := session.Get(req.Operator)
-	if sess == nil {
-		logx.Errorf("VerifyLabel: session not found for operator=%q", req.Operator)
-		return resultFail(http.StatusUnauthorized, "session not found, please login first")
+	obd := req.OBD
+	bcid := req.BCID
+
+	if obd == "" || bcid == "" {
+		sess := session.Get(req.Operator)
+		if sess == nil {
+			logx.Errorf("VerifyLabel: session not found for operator=%q", req.Operator)
+			return resultFail(http.StatusUnauthorized, "session not found, please login first")
+		}
+		obd = sess.OBD
+		bcid = sess.BCID
 	}
-	if sess.OBD == "" || sess.BCID == "" {
+
+	if obd == "" || bcid == "" {
 		return resultFail(http.StatusBadRequest, "no active print batch found")
 	}
 
@@ -548,7 +564,7 @@ func (c *Core) VerifyLabel(req Request) Result {
 		return resultOK("no label code read", nil)
 	}
 
-	if err := verification.New(bridge.LabelRoot()).Verify(sess.BCID, sess.OBD, req.BC2D); err != nil {
+	if err := verification.New(bridge.LabelRoot()).Verify(bcid, obd, req.BC2D); err != nil {
 		return resultFail(http.StatusOK, err.Error())
 	}
 	return resultOK("label verification accepted", nil)

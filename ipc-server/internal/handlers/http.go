@@ -206,6 +206,8 @@ func LabelApplied(w http.ResponseWriter, r *http.Request) {
 
 	req := ipccore.Request{
 		Operator:  ipccore.NormalizeOperator(asString(payload, "OPERATOR", "operator")),
+		OBD:       asString(payload, "OBD", "obd"),
+		BCID:      asString(payload, "BCID", "bcid"),
 		LabelCode: asString(payload, "LABEL_CODE", "labelCode", "BC2D"),
 	}
 	res := core.LabelApplied(req)
@@ -220,6 +222,8 @@ func VerifyLabel(w http.ResponseWriter, r *http.Request) {
 
 	req := ipccore.Request{
 		Operator: ipccore.NormalizeOperator(asString(payload, "OPERATOR", "operator")),
+		OBD:      asString(payload, "OBD", "obd"),
+		BCID:     asString(payload, "BCID", "bcid"),
 		BC2D:     asString(payload, "BC2D", "bc2d"),
 	}
 	res := core.VerifyLabel(req)

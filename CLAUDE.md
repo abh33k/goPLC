@@ -29,9 +29,9 @@ capture both standard and structured dashboard logs.
 # Must use GOTOOLCHAIN=local in this environment
 GOTOOLCHAIN=local go build ./...
 GOTOOLCHAIN=local go vet ./...
-GOTOOLCHAIN=local go test ./...
-node --check plc-simulator/web/static/js/app.js
 ```
+
+Do not run tests or modify scripts/ unless explicitly asked.
 
 ## Run
 

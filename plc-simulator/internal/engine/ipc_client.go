@@ -28,9 +28,9 @@ type IPCProvider interface {
 	ConfirmSample(operator, obd, workstation string) IPCResult
 	LineClear(operator, obd, workstation string) IPCResult
 	PreparePrint(operator, obd, workstation, mat, lot string, quantity int32) IPCResult
-	VerifyLabel(operator, bc2d string) IPCResult
+	VerifyLabel(operator, obd, bcid, bc2d string) IPCResult
 	PrintRequest(operator string, flag int) IPCResult
-	LabelApplied(operator, labelCode string) IPCResult
+	LabelApplied(operator, obd, bcid, labelCode string) IPCResult
 }
 
 var ipc IPCProvider = &httpIPC{}
@@ -130,16 +130,26 @@ func (c *httpIPC) PreparePrint(operator, obd, workstation, mat, lot string, quan
 	})
 }
 
-func (c *httpIPC) VerifyLabel(operator, bc2d string) IPCResult {
-	return c.call("/ipc/IPCVerifyLabel", map[string]interface{}{"OPERATOR": operator, "BC2D": bc2d})
+func (c *httpIPC) VerifyLabel(operator, obd, bcid, bc2d string) IPCResult {
+	return c.call("/ipc/IPCVerifyLabel", map[string]interface{}{
+		"OPERATOR": operator,
+		"OBD":      obd,
+		"BCID":     bcid,
+		"BC2D":     bc2d,
+	})
 }
 
 func (c *httpIPC) PrintRequest(operator string, flag int) IPCResult {
 	return c.call("/ipc/IPCPrintRequest", map[string]interface{}{"OPERATOR": operator, "FLAG": flag})
 }
 
-func (c *httpIPC) LabelApplied(operator, labelCode string) IPCResult {
-	return c.call("/ipc/IPCLabelApplied", map[string]interface{}{"OPERATOR": operator, "LABEL_CODE": labelCode})
+func (c *httpIPC) LabelApplied(operator, obd, bcid, labelCode string) IPCResult {
+	return c.call("/ipc/IPCLabelApplied", map[string]interface{}{
+		"OPERATOR":   operator,
+		"OBD":        obd,
+		"BCID":       bcid,
+		"LABEL_CODE": labelCode,
+	})
 }
 
 // --- Engine wrappers (replaced ipc_sim.go) ---
@@ -203,7 +213,20 @@ func (e *Engine) IPCVerifyLabel(bc2d string) bool {
 	if !e.ipcAllowed() {
 		return false
 	}
-	return ipc.VerifyLabel(e.operatorName(), bc2d).Success
+	e.mu.RLock()
+	obd, bcid := e.state.Batch.OBD, e.state.Batch.BCID
+	e.mu.RUnlock()
+	return ipc.VerifyLabel(e.operatorName(), obd, bcid, bc2d).Success
+}
+
+func (e *Engine) IPCLabelApplied(labelCode string) bool {
+	if !e.ipcAllowed() {
+		return false
+	}
+	e.mu.RLock()
+	obd, bcid := e.state.Batch.OBD, e.state.Batch.BCID
+	e.mu.RUnlock()
+	return ipc.LabelApplied(e.operatorName(), obd, bcid, labelCode).Success
 }
 
 func (e *Engine) IPCPrintRequest(flag int) IPCResult {
