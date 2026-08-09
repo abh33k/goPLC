@@ -33,10 +33,14 @@ func main() {
 	log.SetFlags(log.LstdFlags | log.Lshortfile)
 	log.Println("Starting PLC HMI Application...")
 
-	if cfg, err := config.LoadPLCSimConfig(*plcConfig); err == nil && cfg.IPC.URL != "" {
-		if os.Getenv("IPC_BASE_URL") == "" {
+	if cfg, err := config.LoadPLCSimConfig(*plcConfig); err == nil {
+		if cfg.IPC.URL != "" && os.Getenv("IPC_BASE_URL") == "" {
 			os.Setenv("IPC_BASE_URL", cfg.IPC.URL)
-			log.Printf("PLC: IPC server URL set from config: %s", cfg.IPC.URL)
+			log.Printf("PLC: IPC HTTP URL set from config: %s", cfg.IPC.URL)
+		}
+		if cfg.IPC.OpcUAEndpoint != "" && os.Getenv("IPC_OPCUA_ENDPOINT") == "" {
+			os.Setenv("IPC_OPCUA_ENDPOINT", cfg.IPC.OpcUAEndpoint)
+			log.Printf("PLC: IPC OPC UA endpoint set from config: %s", cfg.IPC.OpcUAEndpoint)
 		}
 	}
 

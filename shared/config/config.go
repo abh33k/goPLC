@@ -54,9 +54,15 @@ type WorkflowConfig struct {
 	CycleTimeMs int32 `yaml:"cycleTimeMs"`
 }
 
+// OpcUAConfig holds OPC UA server settings for the IPC server.
+type OpcUAConfig struct {
+	Port int `yaml:"port"`
+}
+
 // IPCConfig is the configuration for the IPC server
 type IPCConfig struct {
 	Port         int                `yaml:"port"`
+	OpcUA        OpcUAConfig        `yaml:"opcua"`
 	PLCs         []PLCConfig        `yaml:"plcs"`
 	RemoteServer RemoteServerConfig `yaml:"remoteServer"`
 	Printers     PrinterConfig      `yaml:"printers"`
@@ -65,7 +71,8 @@ type IPCConfig struct {
 
 // PLCSimIPCConfig tells the PLC simulator where to reach the IPC server.
 type PLCSimIPCConfig struct {
-	URL string `yaml:"url"`
+	URL           string `yaml:"url"`
+	OpcUAEndpoint string `yaml:"opcuaEndpoint"`
 }
 
 // PLCSimConfig is the configuration for the PLC simulator

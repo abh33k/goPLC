@@ -12,7 +12,9 @@ echo "Building plcserver (linux)..."
 GOOS=linux GOARCH=amd64 GOTOOLCHAIN=local go build -ldflags="$LDFLAGS" -o "$OUT/plcserver" ./plc-simulator/cmd/server
 
 echo "Building ipcserver (linux)..."
-GOOS=linux GOARCH=amd64 GOTOOLCHAIN=local go build -ldflags="$LDFLAGS" -o "$OUT/ipcserver" ./ipc-server/cmd/ipc
+cd ipc-server
+GOWORK=off GOOS=linux GOARCH=amd64 GOTOOLCHAIN=local go build -mod=vendor -ldflags="$LDFLAGS" -o "../$OUT/ipcserver" ./cmd/ipc
+cd /home/abheek/projects/goPLC
 
 echo "Building lms (linux)..."
 cd /home/abheek/projects/goLMS
@@ -27,6 +29,11 @@ cp plc-simulator/web/static/index.html "$OUT/plc-simulator/web/static/"
 cp plc-simulator/web/static/preset.ini "$OUT/plc-simulator/web/static/"
 cp plc-simulator/web/static/js/app.js "$OUT/plc-simulator/web/static/js/"
 cp plc-simulator/web/static/assets/*.svg "$OUT/plc-simulator/web/static/assets/"
+
+cp scripts/test_opcua.py "$OUT/"
+cat > "$OUT/requirements.txt" << 'REQ'
+asyncua>=1.1
+REQ
 
 if [ -d /home/abheek/projects/goLMS/gen ]; then
   cp -r /home/abheek/projects/goLMS/gen/* "$OUT/gen/"
@@ -64,7 +71,7 @@ echo ""
 echo "============================================"
 echo " All services started"
 echo "   LMS:  http://localhost:8090"
-echo "   IPC:  http://localhost:18500"
+echo "   IPC:  http://localhost:18500  (OPC UA: port 4842)"
 echo "   HMI:  http://localhost:8081"
 echo "============================================"
 echo ""
@@ -85,7 +92,7 @@ WORKDIR /app
 
 COPY . .
 
-EXPOSE 8081 18500 8090 4840 4841
+EXPOSE 8081 18500 8090 4840 4841 4842
 
 CMD ["./run.sh"]
 DF

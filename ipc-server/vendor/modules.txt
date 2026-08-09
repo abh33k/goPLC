@@ -1,0 +1,28 @@
+# github.com/abheek/goPLC/shared v0.0.0 => ../shared
+## explicit; go 1.22
+github.com/abheek/goPLC/shared/config
+github.com/abheek/goPLC/shared/logging
+# github.com/google/uuid v1.6.0
+## explicit
+github.com/google/uuid
+# github.com/gopcua/opcua v0.7.0
+## explicit; go 1.22.0
+github.com/gopcua/opcua/debug
+github.com/gopcua/opcua/errors
+github.com/gopcua/opcua/id
+github.com/gopcua/opcua/schema
+github.com/gopcua/opcua/server
+github.com/gopcua/opcua/server/attrs
+github.com/gopcua/opcua/server/refs
+github.com/gopcua/opcua/ua
+github.com/gopcua/opcua/uacp
+github.com/gopcua/opcua/uapolicy
+github.com/gopcua/opcua/uasc
+# golang.org/x/net v0.35.0
+## explicit; go 1.18
+golang.org/x/net/html
+golang.org/x/net/html/atom
+# gopkg.in/yaml.v3 v3.0.1
+## explicit
+gopkg.in/yaml.v3
+# github.com/abheek/goPLC/shared => ../shared
