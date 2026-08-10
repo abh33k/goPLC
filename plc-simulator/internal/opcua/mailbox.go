@@ -80,7 +80,13 @@ func (m *MailboxIPC) roundTrip(srv *Server, code uint16, args map[string]interfa
 	if err := srv.SetTag(mailbox.ReqStrobe, true); err != nil {
 		return engine.IPCResult{Success: false, Message: err.Error()}
 	}
-	defer func() { _ = srv.SetTag(mailbox.ReqStrobe, false) }()
+	// Let the UA subscription observe the falling edge before a caller can
+	// issue the next request. Without this settling window, back-to-back
+	// requests can appear as one continuously high strobe to the IPC client.
+	defer func() {
+		_ = srv.SetTag(mailbox.ReqStrobe, false)
+		time.Sleep(300 * time.Millisecond)
+	}()
 	log.Printf("IPC [%s] mailbox STROBE -> seq=%d raised, awaiting IPC client", plcID, m.seq)
 
 	deadline := time.Now().Add(mailTimeout)

@@ -15,23 +15,29 @@ to Loftware over REST and exposes an embedded operational dashboard. Daily-
 rotating log files (`applogs/YYYY-MM-DD.ipc.log`, `applogs/YYYY-MM-DD.plc.log`)
 capture both standard and structured dashboard logs.
 
-## Go Workspace (go.work, go 1.22)
+## Go Workspace (go.work, go 1.26)
 
 | Module | Purpose |
 |--------|---------|
 | `shared/` | `types` (State/Event/Batch/PLCState) + `workflow` (M1/M2 state machines) + `logging` (buffer + daily file writer) |
 | `plc-simulator/` | Engine, manager, HMI server, OPC-UA TCP server, web frontend |
 | `ipc-server/` | IPC REST bridge, sessions, dashboard, and contract tests |
+| `tests/` | Permanent mock Loftware, frontend contracts, and end-to-end test utilities |
 
 ## Commands
 
 ```bash
 # Must use GOTOOLCHAIN=local in this environment
-GOTOOLCHAIN=local go build ./...
-GOTOOLCHAIN=local go vet ./...
+GOTOOLCHAIN=local go build ./shared/... ./plc-simulator/... ./ipc-server/... ./tests/...
+GOTOOLCHAIN=local go vet ./shared/... ./plc-simulator/... ./ipc-server/... ./tests/...
+
+# Full validation: unit, integration, mock-server, and frontend contract tests
+./tests/run_tests.sh all
 ```
 
-Do not run tests or modify scripts/ unless explicitly asked.
+Run the existing test suite before changing application code or adding tests.
+Read `AGENTS.md`, `rules.md`, and `tests/README.md` first. Reuse the permanent
+Loftware helper in `tests/mock/`; do not create ad-hoc Loftware servers.
 
 ## Run
 
