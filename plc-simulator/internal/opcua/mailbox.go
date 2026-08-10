@@ -18,12 +18,12 @@ const (
 )
 
 // MailboxIPC is an engine.IPCProvider that issues requests through the
-// simulated PLC's OPC UA mailbox (shared/mailbox tags). For now only Login is
-// routed through the mailbox; every other operation falls back to the HTTP
-// provider so the rest of the line keeps working unchanged.
+// simulated PLC's OPC UA mailbox (shared/mailbox tags). Every engine IPC
+// operation is a mailbox round-trip: the PLC writes params + code, bumps
+// Req_Seq, raises Req_Strobe, and polls Resp_Seq until the IPC client
+// publishes the correlated response.
 type MailboxIPC struct {
-	resolve  func(mailboxID string) *Server
-	fallback engine.IPCProvider
+	resolve func(mailboxID string) *Server
 
 	mu  sync.Mutex
 	seq uint32
@@ -32,8 +32,8 @@ type MailboxIPC struct {
 // NewMailboxIPC builds a provider whose requests are resolved to the OPC UA
 // server for the calling PLC. resolve maps a mailbox ID (plc.M1/plc.M2) to its
 // server instance.
-func NewMailboxIPC(resolve func(string) *Server, fallback engine.IPCProvider) *MailboxIPC {
-	return &MailboxIPC{resolve: resolve, fallback: fallback}
+func NewMailboxIPC(resolve func(string) *Server) *MailboxIPC {
+	return &MailboxIPC{resolve: resolve}
 }
 
 func (m *MailboxIPC) serverFor(plcID string) (*Server, error) {
@@ -90,7 +90,11 @@ func (m *MailboxIPC) roundTrip(srv *Server, code uint16, args map[string]interfa
 			success, _ := srv.GetTag(mailbox.RespSuccess)
 			message, _ := srv.GetTag(mailbox.RespMessage)
 			log.Printf("IPC [%s] mailbox RESP <- seq=%d success=%v msg=%q", plcID, m.seq, asBool(success), asString(message))
-			return engine.IPCResult{Success: asBool(success), Message: asString(message)}
+			return engine.IPCResult{
+				Success: asBool(success),
+				Message: asString(message),
+				Data:    responseData(srv),
+			}
 		}
 		time.Sleep(mailPollInterval)
 	}
@@ -140,6 +144,35 @@ func formatParams(args map[string]interface{}) string {
 	return strings.Join(parts, " ")
 }
 
+// responseData maps the Resp_* tags into the engine.IPCResult.Data keys that
+// the engine's state machine consumes (see intFromData in engine.go, which
+// only handles float64/int/int32, so mailbox numerics are normalized to int).
+func responseData(srv *Server) map[string]interface{} {
+	data := map[string]interface{}{}
+	if v, ok := srv.GetTag(mailbox.RespBCID); ok && asString(v) != "" {
+		data["bcid"] = asString(v)
+	}
+	if v, ok := srv.GetTag(mailbox.RespClearID); ok && asString(v) != "" {
+		data["clear_id"] = asString(v)
+	}
+	if v, ok := srv.GetTag(mailbox.RespLabelCode); ok && asString(v) != "" {
+		data["labelCode"] = asString(v)
+	}
+	if v, ok := srv.GetTag(mailbox.RespSeqNo); ok {
+		data["seq"] = int(asUint32(v))
+	}
+	if v, ok := srv.GetTag(mailbox.RespLabelsPrinted); ok {
+		data["labelsPrinted"] = int(asUint32(v))
+	}
+	if v, ok := srv.GetTag(mailbox.RespLabelsTotal); ok {
+		data["labelsTotal"] = int(asUint32(v))
+	}
+	if v, ok := srv.GetTag(mailbox.RespComplete); ok {
+		data["complete"] = asBool(v)
+	}
+	return data
+}
+
 // Login routes through the OPC UA mailbox (opcode 1).
 func (m *MailboxIPC) Login(plcID, username, password string) engine.IPCResult {
 	srv, err := m.serverFor(plcID)
@@ -155,42 +188,87 @@ func (m *MailboxIPC) Login(plcID, username, password string) engine.IPCResult {
 	return res
 }
 
-// The remaining operations stay on the HTTP provider for now.
-
 func (m *MailboxIPC) Logout(plcID string) engine.IPCResult {
-	return m.fallback.Logout(plcID)
+	srv, err := m.serverFor(plcID)
+	if err != nil {
+		return engine.IPCResult{Success: false, Message: err.Error()}
+	}
+	return m.roundTrip(srv, mailbox.OpLogout, nil)
 }
 
 func (m *MailboxIPC) SelectOBD(plcID, obd, workstation string) engine.IPCResult {
-	return m.fallback.SelectOBD(plcID, obd, workstation)
+	srv, err := m.serverFor(plcID)
+	if err != nil {
+		return engine.IPCResult{Success: false, Message: err.Error()}
+	}
+	return m.roundTrip(srv, mailbox.OpSelectOBD, map[string]interface{}{
+		mailbox.ReqOBD:  obd,
+		mailbox.ReqWkst: workstation,
+	})
 }
 
 func (m *MailboxIPC) PrintSample(plcID string) engine.IPCResult {
-	return m.fallback.PrintSample(plcID)
+	srv, err := m.serverFor(plcID)
+	if err != nil {
+		return engine.IPCResult{Success: false, Message: err.Error()}
+	}
+	return m.roundTrip(srv, mailbox.OpPrintSample, nil)
 }
 
 func (m *MailboxIPC) ConfirmSample(plcID string) engine.IPCResult {
-	return m.fallback.ConfirmSample(plcID)
+	srv, err := m.serverFor(plcID)
+	if err != nil {
+		return engine.IPCResult{Success: false, Message: err.Error()}
+	}
+	return m.roundTrip(srv, mailbox.OpConfirmSample, nil)
 }
 
 func (m *MailboxIPC) LineClear(plcID string) engine.IPCResult {
-	return m.fallback.LineClear(plcID)
+	srv, err := m.serverFor(plcID)
+	if err != nil {
+		return engine.IPCResult{Success: false, Message: err.Error()}
+	}
+	return m.roundTrip(srv, mailbox.OpClearLine, nil)
 }
 
 func (m *MailboxIPC) PreparePrint(plcID, mat, lot string, quantity int32) engine.IPCResult {
-	return m.fallback.PreparePrint(plcID, mat, lot, quantity)
+	srv, err := m.serverFor(plcID)
+	if err != nil {
+		return engine.IPCResult{Success: false, Message: err.Error()}
+	}
+	return m.roundTrip(srv, mailbox.OpPreparePrint, map[string]interface{}{
+		mailbox.ReqMAT: mat,
+		mailbox.ReqLOT: lot,
+		mailbox.ReqQty: quantity,
+	})
 }
 
 func (m *MailboxIPC) VerifyLabel(plcID, bc2d string) engine.IPCResult {
-	return m.fallback.VerifyLabel(plcID, bc2d)
+	srv, err := m.serverFor(plcID)
+	if err != nil {
+		return engine.IPCResult{Success: false, Message: err.Error()}
+	}
+	return m.roundTrip(srv, mailbox.OpVerifyLabel, map[string]interface{}{
+		mailbox.ReqBC2D: bc2d,
+	})
 }
 
 func (m *MailboxIPC) PrintRequest(plcID string, flag int) engine.IPCResult {
-	return m.fallback.PrintRequest(plcID, flag)
+	srv, err := m.serverFor(plcID)
+	if err != nil {
+		return engine.IPCResult{Success: false, Message: err.Error()}
+	}
+	return m.roundTrip(srv, mailbox.OpPrintRequest, map[string]interface{}{
+		mailbox.ReqFlag: flag,
+	})
 }
 
 func (m *MailboxIPC) LabelApplied(plcID string) engine.IPCResult {
-	return m.fallback.LabelApplied(plcID)
+	srv, err := m.serverFor(plcID)
+	if err != nil {
+		return engine.IPCResult{Success: false, Message: err.Error()}
+	}
+	return m.roundTrip(srv, mailbox.OpLabelApplied, nil)
 }
 
 // --- typed value helpers (mailbox nodes hold typed Go values) ---

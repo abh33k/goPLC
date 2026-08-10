@@ -72,10 +72,11 @@ func (m *Manager) AddPLC(id string, engineType engine.EngineType, port int) *eng
 	return eng
 }
 
-// wireMailboxIPC routes the engine's IPC calls through the OPC UA mailbox with
-// the HTTP IPC server as fallback for operations not yet mailbox-backed.
+// wireMailboxIPC routes the engine's IPC calls through its OPC UA mailbox so
+// every operation (login through label applied) is independent of the IPC
+// server's HTTP port.
 func (m *Manager) wireMailboxIPC(eng *engine.Engine) {
-	eng.SetIPCProvider(opcua.NewMailboxIPC(m.serverFor, engine.NewHTTPIPCProvider()))
+	eng.SetIPCProvider(opcua.NewMailboxIPC(m.serverFor))
 }
 
 // serverFor resolves a mailbox ID (plc.M1/plc.M2) to its OPC UA server.

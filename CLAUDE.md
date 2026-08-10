@@ -135,12 +135,16 @@ This includes blank/empty scan requests, so all PLC scanner events are observabl
 abstraction. `IPCProvider` is implemented by:
 - `httpIPC` (HTTP client for `IPCLogin, IPCSelectOBD, IPCPrintSample,
   IPCConfirmSample, IPCLineClear, IPCPreparePrint, IPCPrepareVerify,
-  IPCVerifyLabel`, and `IPCLogout`; the global default, `engine.NewHTTPIPCProvider()`).
-- `MailboxIPC` (`internal/opcua/mailbox.go`) — routes IPC over the simulated
-  PLC's OPC UA mailbox tags (`shared/mailbox`). `Login` is mailbox-backed; every
-  other operation falls back to the HTTP provider.
+  IPCVerifyLabel`, and `IPCLogout`; the global default, `engine.NewHTTPIPCProvider()`,
+  used by tests and any engine without a mailbox provider).
+- `MailboxIPC` (`internal/opcua/mailbox.go`) — routes every engine IPC operation
+  (login through label applied) over the simulated PLC's OPC UA mailbox tags
+  (`shared/mailbox`). Each op is a round-trip: write Req_* params + code, bump
+  Req_Seq, raise Req_Strobe, poll Resp_Seq until the correlated response lands,
+  then clear the strobe. Data-carrying ops read back `Resp_BCID/ClearID/
+  LabelCode/SeqNo/LabelsPrinted/LabelsTotal/Complete` into `IPCResult.Data`.
 
-`Manager.AddPLC` wires M1's engine to a `MailboxIPC` provider whose request tags
+`Manager.AddPLC` wires each engine to a `MailboxIPC` provider whose request tags
 it writes directly on the PLC's own OPC UA server node (in-process, no network),
 while the ipc-server reads/writes those same tags over UA-TCP. This is what makes
 M1's login visible to the IPC client. Engine-local providers can be swapped via
@@ -149,6 +153,12 @@ M1's login visible to the IPC client. Engine-local providers can be swapped via
 Most engine IPC calls return success/failure to the state machine. Data-carrying
 calls return `IPCResult` so `clear_id` and `bcid` can be stored in the batch.
 The M2 login interlock is enforced before M1 prepares print.
+
+Mailbox strobe note: the IPC client executes on the **rising edge** of
+`Req_Strobe`. If the engine clears and re-raises the strobe within one publish
+interval (~200 ms), the edge can be coalesced away and the op times out. Pace
+automated drivers like an operator (~700 ms between ops) so the falling edge is
+observed before the next raise.
 
 `BCID` and `ClearID` are IPC-provided values stored in `types.Batch` and shown
 on both PLC screens. The IPC dashboard has Logs, Sessions, and a read-only
@@ -198,4 +208,8 @@ Batches tab. Print tracking and Confirm & Close remain deferred.
 - Cell `lastScannedCode` replaces the fabricated next-code display in the animation panel.
 - Verification data is prepared by `IPCPrepareVerify`, not by `IPCPreparePrint`.
 - All IPC verification requests are logged as `IPCVerifyCalled` with the full JSON payload.
+- Batch display fields (OBD/Workstation, SamplePrinted, LineCleared/ClearID,
+  Mat/Lot/Qty/BCID) are assigned **before** the state transition, with
+  `notifyUpdate()` last, so a panel snapshot can never show an advanced state
+  with stale/empty values (the HMI renders panels only on state changes).
 - Daily-rotating log files capture both stdout log output and the IPC dashboard buffer.

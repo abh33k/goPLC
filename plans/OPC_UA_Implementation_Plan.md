@@ -198,6 +198,12 @@ PLC waits for `Resp_Seq == Req_Seq` before the next strobe. Cross-PLC requests
 | 10 | VerifyLabel | PlcID, BC2D | Scanner event; M2 session; uses shared activeBatch |
 | 11 | CompleteBatch | OBD, BCID | No session required |
 
+Opcode 11 (**CompleteBatch**) is **reserved for the IPC web UI** — the engine
+never issues it. It is triggered from the dashboard Batches tab as an HTTP call
+(`/ipc/IPCCompleteBatch` → `core.CompleteBatch`) which forwards the verified
+codes to `JnJConfirmCompletion`; the mailbox dispatch handles it if a real PLC
+ever drives it, but `MailboxIPC` has no engine caller for it.
+
 There is **no M2 prepare command**. M2 needs no IPC round-trip to get ready:
 `core.PreparePrint` already builds the ledger internally under M1's session, and
 M2's engine-level `PrepareVerify` is a local state-machine flip with zero IPC
@@ -239,6 +245,12 @@ and the M2 interlock is enforced by M1's program observing M2's published
 5. A rising edge is required: repeated `TRUE` writes do **not** re-execute.
 6. `Req_Seq` correlation is the primary handshake; `Req_Strobe` is only a
    "new request" edge hint. Never trust `Resp_*` values until `Resp_Seq` matches.
+7. **Edge-coalescing gotcha:** if the PLC clears and re-raises the strobe within
+   one publish interval (~200 ms), the OPC UA client may coalesce the
+   TRUE→FALSE→TRUE transitions and miss the edge, timing the op out. In the
+   simulator the mailbox polls `Resp_Seq` and re-raises only after the response
+   lands, so a human-paced driver (≥ ~700 ms between ops) always observes the
+   falling edge first.
 
 ## 6. Concurrency model
 
@@ -349,21 +361,26 @@ PlcSim's M1/M2 OPC UA servers (§3) use the same library.
       `Resp_Message` + data tags + refreshed IPC-owned `St_*` tags.
 - [x] Per-connection heartbeat `St_HB` (~1 Hz); reconnect + resubscribe on drop
       (backoff 1s→30s).
-- [ ] Security: None/Anonymous (dev) → Basic256Sha256 SignAndEncrypt + client
-      cert + user auth (prod). (Dev path uses `WithInsecureSkipVerify`.)
-- [ ] IPC's OPC UA **server** (port 4842) removed from the architecture.
+- [~] Security: None/Anonymous (dev) done via `WithInsecureSkipVerify`; prod
+      Basic256Sha256 SignAndEncrypt + client cert + user auth remains open.
+- [x] IPC's OPC UA **server** (port 4842) removed from the architecture
+      (preserved under the `legacy_ipc_opcua_server` build tag, §9.2).
 - [x] Batch handoff: M1 connection mirrors batch identity into M2's IPC-owned
       `St_BCID`/`St_OBD`/`St_MAT`/`St_LOT`/`St_Qty` after PreparePrint success
       (`Manager.handoffToM2`);
       M2 interlock enforced via M2's published `St_State`.
 
 **PlcSim OPC UA servers (M1 + M2)**
-- [ ] Two real OPC UA servers replace the legacy JSON-over-TCP servers:
-      M1 on `localhost:4840`, M2 on `localhost:4841`.
-- [ ] Each server exposes the full mailbox (`Req_*`, `Resp_*`, `St_*`) with the
-      specified types (§4), mirroring NX102 global variables.
-- [ ] Engine drives the mailbox via an in-process adapter (writes `Req_*`,
-      polls `Resp_Seq`), replacing the HTTP `ipc_client.go` path.
+- [x] Two real OPC UA servers replace the legacy JSON-over-TCP servers:
+      M1 on `localhost:4840`, M2 on `localhost:4841`
+      (`plc-simulator/internal/opcua/server.go`).
+- [x] Each server exposes the full mailbox (`Req_*`, `Resp_*`, `St_*`) with the
+      specified types (§4), mirroring NX102 global variables
+      (`shared/mailbox` tag contract).
+- [x] Engine drives the mailbox via an in-process adapter (`MailboxIPC` in
+      `plc-simulator/internal/opcua/mailbox.go` — writes `Req_*`, polls
+      `Resp_Seq`), replacing the HTTP `ipc_client.go` path for manager-wired
+      engines; `httpIPC` remains as the global default for tests.
 - [ ] PLC-owned `St_*` tags reflect cell/robot/scanner/sorter state; printer
       label-ready is synthesized from IPC print write-backs.
 
@@ -375,9 +392,9 @@ PlcSim's M1/M2 OPC UA servers (§3) use the same library.
       DINT↔string converted exactly once at the client boundary.
 - [x] Error codes follow §4.6 (0 success; 4xx/5xx per category).
 - [ ] Sysmac checklist (§7) delivered to the PLC vendor before integration.
-- [ ] IPC web server port configurable (`config/ipc.yaml`), default 8082
+- [x] IPC web server port configurable (`config/ipc.yaml`), default 8082
       (§9.1); plc-simulator HMI stays on 8081.
-- [ ] Legacy IPC OPC UA server preserved under `legacy_ipc_opcua_server` build
+- [x] Legacy IPC OPC UA server preserved under `legacy_ipc_opcua_server` build
       tag, excluded from default builds (§9.2).
 - [x] Verified with `GOTOOLCHAIN=local go build ./... && go vet ./...` in both
       `ipc-server/` and `plc-simulator/` (plus `shared/`).

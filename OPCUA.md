@@ -1,5 +1,41 @@
 # OPC UA Integration — History and Lessons
 
+> **v3 (Aug 2026): roles inverted — this is now the shipped design.**
+> The **PLC is the OPC UA server** and the **IPC process is the OPC UA client**.
+> The mailbox is a flat, typed tag set (`Req_*` / `Resp_*` / `St_*`) living in the
+> PLC's address space. The authoritative spec is `plans/OPC_UA_Implementation_Plan.md`;
+> the content below is the v1/v2 history that led to it. The v1/v2-era OPC UA
+> **server** code inside the IPC process (port 4842, gopcua v0.7) is preserved
+> under the `legacy_ipc_opcua_server` build tag and excluded from default builds.
+
+## v3 Architecture (current)
+
+```
+ M1:4840 (OPC UA SERVER)   M2:4841 (OPC UA SERVER)   IPC process (OPC UA CLIENT)
+ mailbox tags              mailbox tags                     │
+ (Req_*/Resp_*/St_*)       (Req_*/Resp_*/St_*)     one session per PLC → shared core
+      ▲                         ▲                  subscriptions → Loftware bridge → dashboard
+      └──────── UA-TCP ─────────┘
+   PlcSim (dev) or real OMRON NX102 (prod) — identical mailbox contract
+```
+
+- **Mailbox contract** (`shared/mailbox`): flat typed tags owned by the PLC
+  (`Req_*` request params, `Resp_*` results, `St_*` session/heartbeat). Only one
+  request in flight per PLC; `Req_Seq`/`Resp_Seq` correlation is the handshake
+  (`Req_Strobe` is a rising-edge hint).
+- **IPC client** (`ipc-server/internal/opcuaclient`): per-connection
+  subscription + publish loop + worker (M1/M2 never share a queue), rising-edge
+  strobe detection, typed dispatch of all 11 opcodes to the shared
+  `ipccore.Default()`, `St_HB` heartbeat, reconnect with backoff.
+- **PlcSim** (`plc-simulator/internal/opcua`): two real OPC UA servers standing
+  in for the NX102s. Each engine drives its own mailbox in-process via
+  `MailboxIPC` (`internal/opcua/mailbox.go`), so the full login→…→label-applied
+  loop runs against the real UA-TCP client without hardware.
+- **CompleteBatch (opcode 11)** is reserved: the engine never issues it. It is a
+  web-UI HTTP call on the IPC server (`/ipc/IPCCompleteBatch`, Batches tab).
+
+## v1/v2 History (superseded)
+
 ## Goal
 
 Enable real PLCs to communicate with the goPLC IPC server via OPC UA, alongside the existing HTTP REST API.
@@ -88,18 +124,27 @@ The IPC server's HTTP REST API (port 8082) is fully working, tested by 9 test su
 
 ## Current Status (Aug 2026)
 
-- OPC UA server on the IPC side is **built and starts** but not production-ready
-- IPC server **HTTP REST API is the stable, tested IPC interface**
-- Real PLCs can use HTTP REST (many modern PLCs support it)
-- gopcua is vendored in `ipc-server/vendor/` with the session timeout patch
+- **v3 is the shipped transport**: PlcSim exposes the mailbox as two OPC UA
+  servers (M1:4840, M2:4841); the IPC process subscribes as a client and
+  executes every engine op over UA-TCP (`opcuaclient` + `MailboxIPC`).
+- The IPC process **no longer runs an OPC UA server by default**. The v2-era
+  gopcua v0.7 server (port 4842) is preserved under the
+  `legacy_ipc_opcua_server` build tag only.
+- IPC server **HTTP REST API (port 8082) remains** for the dashboard, the
+  web-UI actions (e.g. `IPCCompleteBatch`), debugging, and contract tests.
+- gopcua v0.7 was replaced by `awcullen/opcua` (client + server), which both
+  PlcSim servers and the IPC client now use.
 
 ## Way Forward
 
-### Short term — Use HTTP REST
+### Short term — v3 mailbox is the interface
 
-The HTTP REST API on port 8082 is the reliable IPC interface. All 12 IPC operations (login, selectOBD, printRequest, verifyLabel, labelApplied, completeBatch, etc.) work over HTTP. The dashboard, Go simulator, and contract tests all use this path.
-
-The OPC UA server code remains in the repo but is not started by default in production configurations.
+The OPC UA mailbox (PLC = server, IPC = client) is the reliable IPC interface
+for PlcSim and the OMRON NX102 target. The dashboard, simulator, and contract
+tests all exercise this path. Remaining production items live in
+`plans/OPC_UA_Implementation_Plan.md`: security policy (Basic256Sha256
+SignAndEncrypt), PLC-owned `St_*` machine-state tags, and the Sysmac vendor
+checklist.
 
 ### Medium term — Upgrade Go + gopcua
 
@@ -113,21 +158,14 @@ When Go 1.23+ is available:
 
 ### Long term — Evaluate if OPC UA is critical
 
-If OPC UA compatibility with a broad range of real PLCs is a hard requirement, consider replacing the gopcua transport layer with a more mature implementation:
+If OPC UA compatibility with a broad range of real PLCs is a hard requirement, consider replacing the awcullen transport layer with a more mature implementation:
 
 - **Rust** with the `opcua` crate — production-grade, broad PLC compatibility
 - **C/C++** with the official OPC UA SDK — most reliable, standard in industrial automation
 - These would front the existing Go IPC business logic via a thin IPC bridge (subprocess or cgo)
 
-## To re-enable OPC UA quickly
+## To re-enable the legacy v1/v2 IPC OPC UA server
 
 ```bash
-# 1. Remove vendored gopcua
-rm -rf ipc-server/vendor/
-# 2. Update to gopcua v0.9+
-cd ipc-server && go get github.com/gopcua/opcua@v0.9.0
-# 3. Build
-go build -o ../bin/ipcserver ./cmd/ipc
-# 4. Verify
-python3 scripts/test_opcua.py
+GOTOOLCHAIN=local go build -tags legacy_ipc_opcua_server ./...
 ```

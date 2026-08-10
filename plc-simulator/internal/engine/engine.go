@@ -941,10 +941,6 @@ func (e *Engine) SelectOBD(obd, workstation string) error {
 		return &PLCError{Code: 1005, Message: "Invalid workstation. Must be 51 or 52"}
 	}
 
-	if err := e.sm.Transition(types.EventSelectOBD); err != nil {
-		return err
-	}
-
 	if !e.IPCSelectOBD(obd, workstation) {
 		e.sm.Reset()
 		return &PLCError{Code: 1006, Message: "IPC rejected OBD selection"}
@@ -957,6 +953,10 @@ func (e *Engine) SelectOBD(obd, workstation string) error {
 	e.state.Batch.Workstation = workstation
 	e.state.LastUpdate = time.Now()
 	e.mu.Unlock()
+
+	if err := e.sm.Transition(types.EventSelectOBD); err != nil {
+		return err
+	}
 
 	e.notifyUpdate()
 	return nil
@@ -977,14 +977,14 @@ func (e *Engine) ConfirmSample() error {
 
 	log.Printf("PLC STATE → ConfirmSample")
 
-	if err := e.sm.Transition(types.EventConfirmSample); err != nil {
-		return err
-	}
-
 	e.mu.Lock()
 	e.state.Batch.SamplePrinted = true
 	e.state.LastUpdate = time.Now()
 	e.mu.Unlock()
+
+	if err := e.sm.Transition(types.EventConfirmSample); err != nil {
+		return err
+	}
 
 	e.notifyUpdate()
 	return nil
@@ -998,10 +998,6 @@ func (e *Engine) ClearLine() error {
 
 	log.Printf("PLC STATE → ClearLine")
 
-	if err := e.sm.Transition(types.EventClearLine); err != nil {
-		return err
-	}
-
 	e.mu.Lock()
 	e.state.Batch.LineCleared = true
 	if clearID, ok := result.Data["clear_id"].(string); ok && clearID != "" {
@@ -1009,6 +1005,10 @@ func (e *Engine) ClearLine() error {
 	}
 	e.state.LastUpdate = time.Now()
 	e.mu.Unlock()
+
+	if err := e.sm.Transition(types.EventClearLine); err != nil {
+		return err
+	}
 
 	e.notifyUpdate()
 	return nil
@@ -1054,10 +1054,6 @@ func (e *Engine) PreparePrint(mat, lot string, quantity int32) error {
 		}
 	}
 
-	if err := e.sm.Transition(types.EventPreparePrint); err != nil {
-		return err
-	}
-
 	e.mu.Lock()
 	e.state.Prepared = true
 	e.state.Batch.Mat = mat
@@ -1069,6 +1065,10 @@ func (e *Engine) PreparePrint(mat, lot string, quantity int32) error {
 	e.state.QuantityCompleted = 0
 	e.state.LastUpdate = time.Now()
 	e.mu.Unlock()
+
+	if err := e.sm.Transition(types.EventPreparePrint); err != nil {
+		return err
+	}
 
 	if m2 != nil {
 		e.mu.RLock()

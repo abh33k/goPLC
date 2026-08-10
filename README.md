@@ -22,28 +22,28 @@ bridges to Loftware SLH over REST.
 │   └──────────────────────────────────────────────────┘  │
 └─────────────────────────┬──────────────────────────────┘
                           │ WebSocket (50ms)
-┌─────────────────────────┴──────────────────────────────┐
+┌─────────────────────────┬──────────────────────────────┐
 │              PLC + HMI Server (plc-simulator)          │
 │  ┌─────────────┐  ┌─────────────┐  ┌────────────────┐  │
 │  │ PLC1 Engine │  │ PLC2 Engine │  │ Cell Simulation │  │
-│  │ TCP :4840   │  │ TCP :4841   │  │ printer · robot │  │
+│  │ OPC UA :4840│  │ OPC UA :4841│  │ printer · robot │  │
 │  └─────────────┘  └─────────────┘  │ conveyor·scanner│  │
 │         │               │          │ sorter          │  │
 │         └───────┬───────┘          └────────────────┘  │
 │                 │ Interlocking                          │
-│                 ▼                                      │
-│         ┌────────────────┐                              │
-│         │  IPC Client    │  HTTP async dispatcher       │
-│         └────────────────┘                              │
+│                 │ MailboxIPC (in-process, writes        │
+│                 │ Req_* tags on its own OPC UA server)   │
 └──────────────────────────┬──────────────────────────────┘
-                           │ HTTP REST :8082
+                           │ UA-TCP (PLC = server, IPC = client)
+                           │ subscribe Req_Strobe/Req_Seq → dispatch
 ┌──────────────────────────┴──────────────────────────────┐
 │              IPC Server (ipc-server)                    │
-│  ┌───────────┐  ┌──────────────┐  ┌────────────────┐   │
-│  │ Sessions  │  │ Handlers     │  │ Verification   │   │
-│  │           │  │ (routes)     │  │ Store (.verify) │   │
-│  └───────────┘  └──────────────┘  └────────────────┘   │
-│         │              │                                  │
+│  ┌───────────┐  ┌────────────────┐  ┌────────────────┐  │
+│  │ opcuaclient│ │ Sessions / Core │  │ Verification  │   │
+│  │ (per-PLC   │ │ (ipccore)      │  │ Store (.verify)│   │
+│  │  sessions) │ └───────┬────────┘  └────────────────┘   │
+│  └───────────┘          │                                  │
+│         │               │                                  │
 │         └──────┬───────┘                                  │
 │                │ Bridge                                   │
 │                ▼                                          │
@@ -51,6 +51,7 @@ bridges to Loftware SLH over REST.
 │         │ Loftware SLH     │  JnJ REST endpoints          │
 │         └──────────────────┘                              │
 └──────────────────────────────────────────────────────────┘
+   HTTP REST :8082 (IPC dashboard + web-UI actions e.g. IPCCompleteBatch)
 
 applogs/
 ├── YYYY-MM-DD.plc.log       (daily-rotating PLC logs)
@@ -66,13 +67,15 @@ goPLC/
 │   ├── types/                           # States, events, PLCState, I/O map
 │   ├── workflow/                        # M1/M2 state machines
 │   ├── config/                          # YAML config structs
+│   ├── mailbox/                         # OPC UA mailbox tag contract (Req_*/Resp_*/St_*)
 │   ├── session/                         # Session management
 │   └── logging/                         # In-memory buffer + daily file writer
 ├── plc-simulator/                       # PLC + HMI + cell simulation
 │   ├── cmd/server/main.go               # Unified entry point
 │   ├── internal/
-│   │   ├── engine/                      # Scan cycle, async IPC dispatcher
-│   │   ├── engine/ipc_client.go         # HTTP client for IPC server
+│   │   ├── engine/                      # Scan cycle, state machine, IPC provider abstraction
+│   │   ├── engine/ipc_client.go         # IPCProvider: httpIPC (default/tests) + MailboxIPC wiring
+│   │   ├── opcua/                       # MailboxIPC adapter + OPC UA server (M1:4840 / M2:4841)
 │   │   ├── cell/                        # Device simulation model
 │   │   │   ├── cell.go                  # Container, Advance(), counters
 │   │   │   ├── printer.go               # Idle → printing → ready → plate-empty
@@ -80,16 +83,18 @@ goPLC/
 │   │   │   ├── conveyor.go              # Continuous belt with phase positions
 │   │   │   ├── scanner.go               # Code decode with configurable fail rate
 │   │   │   └── sorter.go                # Pass/reject routing
-│   │   ├── manager/                     # Multi-PLC lifecycle, interlocking
+│   │   ├── manager/                     # Multi-PLC lifecycle, interlocking, M1→M2 handoff
 │   │   └── hmi/                         # HTTP + WebSocket server
 │   └── web/static/
 │       ├── index.html                   # Side-by-side PLC panels + animation pane
 │       └── js/app.js                    # WebSocket client, canvas renderer
-├── ipc-server/                          # IPC REST bridge and dashboard
+├── ipc-server/                          # IPC OPC UA client + REST bridge and dashboard
 │   ├── cmd/ipc/main.go                  # IPC server entry point
 │   └── internal/
+│       ├── opcuaclient/                 # OPC UA client: per-PLC connections, dispatch, heartbeat
+│       ├── ipccore/                     # Business logic (sessions, prepare, print, verify)
 │       ├── bridge/                      # Loftware REST forwarding
-│       ├── handlers/                    # IPC endpoint handlers
+│       ├── handlers/                    # HTTP IPC endpoint handlers
 │       ├── downloader/                  # Authenticated label downloads
 │       ├── session/                     # Operator session state
 │       ├── verification/                # LBL parsing, verify.json store
@@ -138,8 +143,8 @@ GOTOOLCHAIN=local go build -o bin/plcserver ./plc-simulator/cmd/server
 |---------|-----|
 | HMI | http://localhost:8081 |
 | IPC dashboard | http://localhost:8082 |
-| PLC1 TCP | localhost:4840 |
-| PLC2 TCP | localhost:4841 |
+| M1 OPC UA (PLC server) | opc.tcp://localhost:4840 |
+| M2 OPC UA (PLC server) | opc.tcp://localhost:4841 |
 
 ## Workflows
 
@@ -183,6 +188,26 @@ An **AUTO FEED** toggle in the animation pane controls box feeding:
 - **OFF**: stops future automatic feeds (existing boxes continue normally).
 
 The `autoFeed` field is exposed in the PLC snapshot for UI state tracking.
+
+## IPC Transport (OPC UA mailbox)
+
+The engine ↔ IPC link is an OPC UA **mailbox** in which the PLC is the server
+and the IPC process is the client (the OMRON NX102 target is server-only):
+
+- **Mailbox contract** (`shared/mailbox`): flat typed tags `Req_*` (request
+  params + `Req_Code`), `Resp_*` (result + data), `St_*` (session/heartbeat).
+  Handshake is `Req_Seq`/`Resp_Seq` correlation; `Req_Strobe` is a rising-edge
+  hint. One request in flight per PLC.
+- **PlcSim side** (`plc-simulator/internal/opcua`): each engine drives its own
+  mailbox in-process (`MailboxIPC`), so M1 login through label-applied round-trips
+  over real UA-TCP against the IPC client.
+- **IPC side** (`ipc-server/internal/opcuaclient`): per-PLC connections, each
+  with its own subscription/publish loop + worker (M1 and M2 never share a
+  queue), typed dispatch of all 11 opcodes to `ipccore`, `St_HB` heartbeat, and
+  reconnect with backoff.
+- **CompleteBatch (opcode 11)** is reserved for the IPC web UI: it is triggered
+  from the dashboard Batches tab as HTTP (`/ipc/IPCCompleteBatch`), not issued
+  by the engine.
 
 ## IPC Verification Flow
 
@@ -300,6 +325,9 @@ label_root: "LabelDL"
 - [x] Continuous conveyor: boxes never stop, robot tracks and pastes while moving
 - [x] M2-first completion interlock: M1 waits for M2 acknowledgement
 - [x] IPC REST client/server with JnJ forwarding (login, OBD, print, clear, verify)
+- [x] OPC UA mailbox transport: PLC = server, IPC = client; every engine op
+      (login → label applied) round-trips over UA-TCP (`opcuaclient` + `MailboxIPC`)
+- [x] CompleteBatch (opcode 11) reserved for the IPC web UI (dashboard Confirm & Close)
 - [x] Label downloading during PreparePrint with atomic finalization
 - [x] Verification: PrepareVerify owns .lbl parsing, Store.Verify validates BC2D codes
 - [x] IPCVerifyCalled logging: every scanner event logged with full JSON payload
@@ -325,9 +353,11 @@ label_root: "LabelDL"
 - [ ] Complete real-Loftware smoke-test procedures
 - [ ] Graceful shutdown and deployment configuration
 
-### OPC UA Porting
-- [ ] Expose PLC workflow, cell devices, counters, and batch state through OPC UA
+### OPC UA (mailbox transport)
+- [ ] PLC-owned `St_*` machine-state tags (cell/robot/scanner/sorter counters)
+- [ ] OPC UA security: Basic256Sha256 SignAndEncrypt + client cert (prod NX102)
 - [ ] OPC UA contract and interoperability tests
+- [ ] Sysmac global-variable checklist delivered to the PLC vendor
 
 ### 3D Visualization
 - [ ] 3D representation of the print/apply and verification line
