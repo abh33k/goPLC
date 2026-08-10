@@ -19,4 +19,4 @@ GOTOOLCHAIN=local go build -o bin/ipcserver ./ipc-server/cmd/ipc
 clear
 
 echo "Starting IPC server..."
-exec ./bin/ipcserver -config config/ipc.yaml -port 18500 "$@"
+exec ./bin/ipcserver -config config/ipc.yaml "$@"

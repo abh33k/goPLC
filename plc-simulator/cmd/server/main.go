@@ -62,8 +62,8 @@ func main() {
 	}
 
 	log.Printf("HMI: http://localhost:%d", *hmiPort)
-	log.Printf("M1:  TCP localhost:%d", *m1Port)
-	log.Printf("M2:  TCP localhost:%d", *m2Port)
+	log.Printf("M1:  OPC UA opc.tcp://localhost:%d", *m1Port)
+	log.Printf("M2:  OPC UA opc.tcp://localhost:%d", *m2Port)
 
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)

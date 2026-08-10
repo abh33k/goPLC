@@ -59,6 +59,10 @@ type Engine struct {
 
 	ipcTasks   chan ipcTask
 	ipcReplies chan ipcReply
+
+	// ipcProvider is the per-engine IPC provider. When set it wins over the
+	// global ipc provider; Manager wires the OPC UA mailbox provider here for M1.
+	ipcProvider IPCProvider
 }
 
 // executeController drives the per-label print/apply/verify chains while the
@@ -382,11 +386,11 @@ func (e *Engine) ipcDispatcher() {
 			var res IPCResult
 			switch t.kind {
 			case ipcTaskPrint:
-				res = ipc.PrintRequest(t.plcID, t.flag)
+				res = e.provider().PrintRequest(t.plcID, t.flag)
 			case ipcTaskVerify:
-				res = ipc.VerifyLabel(t.plcID, t.code)
+				res = e.provider().VerifyLabel(t.plcID, t.code)
 			case ipcTaskApply:
-				res = ipc.LabelApplied(t.plcID)
+				res = e.provider().LabelApplied(t.plcID)
 			}
 			select {
 			case e.ipcReplies <- ipcReply{kind: t.kind, res: res, boxID: t.boxID}:

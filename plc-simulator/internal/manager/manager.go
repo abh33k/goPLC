@@ -14,6 +14,7 @@ import (
 // recreate both simulated PLCs as a fresh boot.
 type plcSpec struct {
 	id         string
+	mailboxID  string
 	engineType engine.EngineType
 	port       int
 }
@@ -44,14 +45,19 @@ func (m *Manager) AddPLC(id string, engineType engine.EngineType, port int) *eng
 		et = engine.EngineTypePLC1
 	}
 
+	mailboxID := "plc.M2"
+	if et == engine.EngineTypePLC1 {
+		mailboxID = "plc.M1"
+	}
+
 	eng := engine.NewEngine(id, et, 100)
 	m.engines[id] = eng
 
-	cfg := opcua.Config{Port: port}
+	cfg := opcua.Config{Port: port, PLCID: mailboxID}
 	srv := opcua.NewServer(eng, cfg)
-	m.servers[id] = srv
+	m.servers[mailboxID] = srv
 
-	m.specs = append(m.specs, plcSpec{id: id, engineType: et, port: port})
+	m.specs = append(m.specs, plcSpec{id: id, mailboxID: mailboxID, engineType: et, port: port})
 
 	if et == engine.EngineTypePLC1 {
 		m.m1 = eng
@@ -59,7 +65,24 @@ func (m *Manager) AddPLC(id string, engineType engine.EngineType, port int) *eng
 		m.m2 = eng
 	}
 
+	// Both simulated PLCs drive their IPC through their own OPC UA mailbox so
+	// login (and future ops) is independent of the IPC server's HTTP port.
+	m.wireMailboxIPC(eng)
+
 	return eng
+}
+
+// wireMailboxIPC routes the engine's IPC calls through the OPC UA mailbox with
+// the HTTP IPC server as fallback for operations not yet mailbox-backed.
+func (m *Manager) wireMailboxIPC(eng *engine.Engine) {
+	eng.SetIPCProvider(opcua.NewMailboxIPC(m.serverFor, engine.NewHTTPIPCProvider()))
+}
+
+// serverFor resolves a mailbox ID (plc.M1/plc.M2) to its OPC UA server.
+func (m *Manager) serverFor(mailboxID string) *opcua.Server {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.servers[mailboxID]
 }
 
 func (m *Manager) SetupInterlocking() {
@@ -107,7 +130,7 @@ func (m *Manager) StartAll() error {
 		if err := srv.Start(); err != nil {
 			return fmt.Errorf("failed to start server %s: %w", id, err)
 		}
-		log.Printf("[%s] TCP server started", id)
+		log.Printf("[%s] OPC UA server started", srv.PLCID())
 	}
 
 	return nil
@@ -115,9 +138,9 @@ func (m *Manager) StartAll() error {
 
 func (m *Manager) StopAll() {
 	close(m.stopChan)
-	for id, srv := range m.servers {
+	for _, srv := range m.servers {
 		srv.Stop()
-		log.Printf("[%s] TCP server stopped", id)
+		log.Printf("[%s] OPC UA server stopped", srv.PLCID())
 	}
 	for id, eng := range m.engines {
 		eng.Stop()
@@ -139,9 +162,9 @@ func (m *Manager) RestartAll() error {
 		return fmt.Errorf("no PLCs configured")
 	}
 
-	for id, srv := range m.servers {
+	for _, srv := range m.servers {
 		srv.Stop()
-		log.Printf("[%s] TCP server stopped", id)
+		log.Printf("[%s] OPC UA server stopped", srv.PLCID())
 	}
 	for id, eng := range m.engines {
 		eng.Stop()

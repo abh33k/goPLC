@@ -1,19 +1,20 @@
-port: 18500
+port: 8082
 
 opcua:
   port: 4842
+  namespace: "urn:goplc:plc"
 
 plcs:
-  - id: PLC1
+  - id: plc.M1
     endpoint: "opc.tcp://localhost:4840"
     name: "Production Line 1"
     pollRate: 200
     enabled: true
-  - id: PLC2
+  - id: plc.M2
     endpoint: "opc.tcp://localhost:4841"
     name: "Production Line 2"
     pollRate: 200
-    enabled: false
+    enabled: true
 
 remoteServer:
   url: "http://localhost:8090/api"

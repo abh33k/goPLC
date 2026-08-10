@@ -8,13 +8,13 @@ Enable real PLCs to communicate with the goPLC IPC server via OPC UA, alongside 
 
 ```
 PLC ──OPC UA──→ IPC Server (port 4842) ──HTTP──→ Loftware
-Browser ──HTTP REST (port 18500)─────────┘
+Browser ──HTTP REST (port 8082)─────────┘
 ```
 
 - IPC server exposes OPC UA on port 4842, configured in `config/ipc.yaml` (`opcua.port`)
 - Uses `gopcua v0.7` `MapNamespace` with a **cmd/resp variable pattern** (OPC UA methods are not supported by the library — `MethodService.Call()` returns `serviceUnsupported`)
 - PLC writes to `cmd/type`, `cmd/args` (JSON), `cmd/req_id`; polls `resp/req_id` for reply
-- HTTP REST (port 18500) remains for the dashboard, debugging, and contract tests
+- HTTP REST (port 8082) remains for the dashboard, debugging, and contract tests
 - Go PLC simulator uses HTTP REST by default (`httpIPC`); OPC UA client (`opcuaIPC`) is implemented but disabled
 
 ## What was built
@@ -84,7 +84,7 @@ Every issue encountered is in **gopcua v0.7**, not in Go itself or in the IPC se
 - Server message encoding has limits that break standard clients like UaExpert
 - `MapNamespace` virtual nodes lack `DataType` attributes, causing "n was nil!" log noise
 
-The IPC server's HTTP REST API (port 18500) is fully working, tested by 9 test suites, and used by the operational dashboard.
+The IPC server's HTTP REST API (port 8082) is fully working, tested by 9 test suites, and used by the operational dashboard.
 
 ## Current Status (Aug 2026)
 
@@ -97,7 +97,7 @@ The IPC server's HTTP REST API (port 18500) is fully working, tested by 9 test s
 
 ### Short term — Use HTTP REST
 
-The HTTP REST API on port 18500 is the reliable IPC interface. All 12 IPC operations (login, selectOBD, printRequest, verifyLabel, labelApplied, completeBatch, etc.) work over HTTP. The dashboard, Go simulator, and contract tests all use this path.
+The HTTP REST API on port 8082 is the reliable IPC interface. All 12 IPC operations (login, selectOBD, printRequest, verifyLabel, labelApplied, completeBatch, etc.) work over HTTP. The dashboard, Go simulator, and contract tests all use this path.
 
 The OPC UA server code remains in the repo but is not started by default in production configurations.
 

@@ -1,3 +1,5 @@
+//go:build legacy_ipc_opcua_server
+
 package handlers
 
 import (

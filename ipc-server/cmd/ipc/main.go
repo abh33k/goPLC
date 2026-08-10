@@ -9,8 +9,8 @@ import (
 	"os"
 
 	"github.com/abheek/goPLC/ipc-server/internal/bridge"
-	"github.com/abheek/goPLC/ipc-server/internal/handlers"
 	"github.com/abheek/goPLC/ipc-server/internal/logx"
+	"github.com/abheek/goPLC/ipc-server/internal/opcuaclient"
 	"github.com/abheek/goPLC/shared/config"
 	"github.com/abheek/goPLC/shared/logging"
 )
@@ -39,23 +39,18 @@ func main() {
 	bridge.Configure(cfg)
 	log.Printf("IPC server using remote server: %s", cfg.RemoteServer.URL)
 
-	if cfg.OpcUA.Port > 0 {
-		opcuaSrv := handlers.NewOPCUAServer(&handlers.OPCUAConfig{Port: cfg.OpcUA.Port, PKIDir: "pki"})
-		go func() {
-			if err := opcuaSrv.Start(); err != nil {
-				log.Printf("OPC UA server error: %v", err)
-			}
-		}()
-		defer opcuaSrv.Stop()
-		log.Printf("OPC UA server configured on port %d", cfg.OpcUA.Port)
-	}
+	startLegacyOPCUAServer(cfg)
+
+	oc := opcuaclient.NewManager(cfg)
+	oc.Start()
+	defer oc.Stop()
 
 	serverPort := cfg.Port
 	if *portOverride != 0 {
 		serverPort = *portOverride
 	}
 	if serverPort == 0 {
-		serverPort = 18500
+		serverPort = 8082
 	}
 	addr := fmt.Sprintf(":%d", serverPort)
 	log.Printf("IPC server starting on %s", addr)

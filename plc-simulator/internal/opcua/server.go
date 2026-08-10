@@ -1,250 +1,318 @@
 package opcua
 
 import (
-	"encoding/json"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"fmt"
 	"log"
+	"math/big"
 	"net"
+	"os"
+	"path/filepath"
 	"sync"
+	"time"
+
+	"github.com/awcullen/opcua/server"
+	"github.com/awcullen/opcua/ua"
 
 	"github.com/abheek/goPLC/plc-simulator/internal/engine"
+	"github.com/abheek/goPLC/shared/mailbox"
 )
 
-// Server implements a PLC server that responds to polling requests
+// Server is one simulated PLC's OPC UA server. It exposes the shared mailbox
+// tag set (Req_*, Resp_*, St_*) as variables in the urn:goplc:plc namespace,
+// mirroring Sysmac Network Publish variables. The engine drives the mailbox
+// in-process via SetTag/GetTag; the IPC server reaches it over UA-TCP.
 type Server struct {
-	engine   *engine.Engine
-	listener net.Listener
-	port     int
-	clients  map[net.Conn]bool
-	mu       sync.RWMutex
-	stopChan chan struct{}
+	engine *engine.Engine
+	plcID  string
+	port   int
+	pkiDir string
+
+	srv  *server.Server
+	nodes map[string]*server.VariableNode
+	mu    sync.RWMutex
+	stop  chan struct{}
 }
 
-// Config holds server configuration
+// Config holds server configuration.
 type Config struct {
-	Port int
+	Port  int
+	PLCID string // mailbox ID (plc.M1/plc.M2)
 }
 
-// Request represents an incoming request from IPC
-type Request struct {
-	Action string                 `json:"action"`
-	Data   map[string]interface{} `json:"data,omitempty"`
-}
-
-// Response represents a response to IPC
-type Response struct {
-	Success bool                   `json:"success"`
-	State   string                 `json:"state"`
-	Data    map[string]interface{} `json:"data,omitempty"`
-	Error   string                 `json:"error,omitempty"`
-}
-
-// NewServer creates a new PLC server
-func NewServer(engine *engine.Engine, cfg Config) *Server {
+// NewServer creates a new OPC UA server for the given simulated PLC.
+func NewServer(eng *engine.Engine, cfg Config) *Server {
 	return &Server{
-		engine:   engine,
-		port:     cfg.Port,
-		clients:  make(map[net.Conn]bool),
-		stopChan: make(chan struct{}),
+		engine: eng,
+		plcID:  cfg.PLCID,
+		port:   cfg.Port,
+		pkiDir: filepath.Join("pki", "goplc-"+cfg.PLCID),
+		nodes:  make(map[string]*server.VariableNode),
+		stop:   make(chan struct{}),
 	}
 }
 
-// Start begins the TCP server
+// Start brings the OPC UA server up on the configured port. It does not block.
 func (s *Server) Start() error {
-	addr := fmt.Sprintf(":%d", s.port)
-	var err error
-	s.listener, err = net.Listen("tcp", addr)
+	certFile, keyFile, err := s.ensurePKI()
 	if err != nil {
-		return fmt.Errorf("failed to start server: %w", err)
+		return fmt.Errorf("PKI setup: %w", err)
 	}
 
-	log.Printf("PLC server listening on %s", addr)
+	endpointURL := fmt.Sprintf("opc.tcp://localhost:%d", s.port)
+	srv, err := server.New(
+		ua.ApplicationDescription{
+			ApplicationURI:  fmt.Sprintf("urn:goplc:%s", s.plcID),
+			ProductURI:      "https://github.com/abheek/goPLC",
+			ApplicationName: ua.LocalizedText{Text: fmt.Sprintf("goPLC %s", s.plcID), Locale: "en"},
+			ApplicationType: ua.ApplicationTypeServer,
+			DiscoveryURLs:   []string{endpointURL},
+		},
+		certFile,
+		keyFile,
+		endpointURL,
+		server.WithBuildInfo(ua.BuildInfo{
+			ProductURI:       "https://github.com/abheek/goPLC",
+			ManufacturerName: "abheek",
+			ProductName:      "goPLC " + s.plcID + " Simulated PLC",
+			SoftwareVersion:  "0.1.0",
+		}),
+		server.WithAnonymousIdentity(true),
+		server.WithSecurityPolicyNone(true),
+		server.WithInsecureSkipVerify(),
+		server.WithRolePermissions([]ua.RolePermissionType{
+			{RoleID: ua.ObjectIDWellKnownRoleAnonymous, Permissions: ua.PermissionTypeBrowse | ua.PermissionTypeRead | ua.PermissionTypeWrite},
+		}),
+	)
+	if err != nil {
+		return fmt.Errorf("create server: %w", err)
+	}
+	s.srv = srv
 
-	go s.acceptLoop()
+	nm := srv.NamespaceManager()
+	nsIndex := nm.Add(mailbox.NamespaceURI)
+
+	parentID, err := s.addMachineObject(nm, nsIndex)
+	if err != nil {
+		return err
+	}
+
+	s.mu.Lock()
+	for name, def := range mailbox.TagsByName {
+		s.nodes[name] = s.addVar(nm, nsIndex, parentID, name, def)
+	}
+	s.mu.Unlock()
+
+	log.Printf("[%s] OPC UA server starting on %s (namespace ID %d, %d tags)",
+		s.plcID, endpointURL, nsIndex, len(s.nodes))
+
+	go func() {
+		if err := srv.ListenAndServe(); err != nil {
+			select {
+			case <-s.stop:
+			default:
+				log.Printf("[%s] OPC UA server error: %v", s.plcID, err)
+			}
+		}
+	}()
 
 	return nil
 }
 
-// Stop halts the server
+// Stop halts the OPC UA server.
 func (s *Server) Stop() {
-	close(s.stopChan)
-	if s.listener != nil {
-		s.listener.Close()
-	}
-	s.mu.Lock()
-	for client := range s.clients {
-		client.Close()
-	}
-	s.mu.Unlock()
-	log.Println("PLC server stopped")
-}
-
-// acceptLoop handles incoming connections
-func (s *Server) acceptLoop() {
-	for {
-		conn, err := s.listener.Accept()
-		if err != nil {
-			select {
-			case <-s.stopChan:
-				return
-			default:
-				log.Printf("Accept error: %v", err)
-				continue
-			}
-		}
-
-		s.mu.Lock()
-		s.clients[conn] = true
-		s.mu.Unlock()
-
-		log.Printf("Client connected: %s", conn.RemoteAddr())
-		go s.handleClient(conn)
-	}
-}
-
-// handleClient processes requests from a connected client
-func (s *Server) handleClient(conn net.Conn) {
-	defer func() {
-		conn.Close()
-		s.mu.Lock()
-		delete(s.clients, conn)
-		s.mu.Unlock()
-		log.Printf("Client disconnected: %s", conn.RemoteAddr())
-	}()
-
-	decoder := json.NewDecoder(conn)
-	encoder := json.NewEncoder(conn)
-
-	for {
-		var req Request
-		if err := decoder.Decode(&req); err != nil {
-			if err != net.ErrClosed {
-				log.Printf("Decode error from %s: %v", conn.RemoteAddr(), err)
-			}
-			return
-		}
-
-		resp := s.processRequest(req)
-		if err := encoder.Encode(resp); err != nil {
-			log.Printf("Encode error to %s: %v", conn.RemoteAddr(), err)
-			return
-		}
-	}
-}
-
-// processRequest handles a single request
-func (s *Server) processRequest(req Request) Response {
-	switch req.Action {
-	case "getState", "getStatus":
-		return s.handleGetState()
-	case "login":
-		return s.handleLogin(req.Data)
-	case "selectOBD":
-		return s.handleSelectOBD(req.Data)
-	case "printSample":
-		return s.handlePrintSample()
-	case "clearLine":
-		return s.handleClearLine()
-	case "preparePrint":
-		return s.handlePreparePrint(req.Data)
-	case "startCycle":
-		return s.handleStartCycle(req.Data)
+	select {
+	case <-s.stop:
 	default:
-		return Response{
-			Success: false,
-			Error:   fmt.Sprintf("Unknown action: %s", req.Action),
+		close(s.stop)
+	}
+	if s.srv != nil {
+		_ = s.srv.Close()
+	}
+	log.Printf("[%s] OPC UA server stopped", s.plcID)
+}
+
+// PLCID returns the mailbox ID served by this instance.
+func (s *Server) PLCID() string {
+	return s.plcID
+}
+
+// SetTag writes a mailbox tag in-process. Writing through the node's value
+// triggers the subscription sampling poll, so the IPC client observes the
+// change over UA-TCP.
+func (s *Server) SetTag(name string, v interface{}) error {
+	s.mu.RLock()
+	node, ok := s.nodes[name]
+	s.mu.RUnlock()
+	if !ok {
+		return fmt.Errorf("unknown mailbox tag %q", name)
+	}
+	if def, ok := mailbox.TagsByName[name]; ok {
+		v = coerceTag(def.Type, v)
+	}
+	node.SetValue(ua.NewDataValue(v, ua.Good, time.Now(), 0, time.Now(), 0))
+	return nil
+}
+
+// GetTag reads a mailbox tag in-process.
+func (s *Server) GetTag(name string) (interface{}, bool) {
+	s.mu.RLock()
+	node, ok := s.nodes[name]
+	s.mu.RUnlock()
+	if !ok {
+		return nil, false
+	}
+	return node.Value().Value, true
+}
+
+func (s *Server) addMachineObject(nm *server.NamespaceManager, nsIndex uint16) (ua.NodeID, error) {
+	objectsFolder, ok := nm.FindObject(ua.ParseNodeID("i=85"))
+	if !ok {
+		return nil, fmt.Errorf("objects folder not found")
+	}
+	objID := ua.NewNodeIDString(nsIndex, "Machine")
+	obj := server.NewObjectNode(
+		s.srv, objID,
+		ua.QualifiedName{NamespaceIndex: nsIndex, Name: "Machine"},
+		ua.LocalizedText{Text: "Machine"},
+		ua.LocalizedText{}, nil,
+		[]ua.Reference{
+			{ReferenceTypeID: ua.ReferenceTypeIDOrganizes, IsInverse: true, TargetID: ua.NewExpandedNodeID(objectsFolder.NodeID())},
+		},
+		0,
+	)
+	nm.AddNode(obj)
+	return objID, nil
+}
+
+func (s *Server) addVar(nm *server.NamespaceManager, nsIndex uint16, parentID ua.NodeID, name string, def mailbox.TagDef) *server.VariableNode {
+	dataType, initial := dataTypeAndDefault(def.Type)
+	dv := ua.NewDataValue(initial, ua.Good, time.Now(), 0, time.Now(), 0)
+	node := server.NewVariableNode(
+		s.srv,
+		ua.NewNodeIDString(nsIndex, name),
+		ua.QualifiedName{NamespaceIndex: nsIndex, Name: name},
+		ua.LocalizedText{Text: name},
+		ua.LocalizedText{}, nil,
+		[]ua.Reference{
+			{ReferenceTypeID: ua.ReferenceTypeIDHasComponent, IsInverse: true, TargetID: ua.NewExpandedNodeID(parentID)},
+		},
+		dv, dataType, -1, nil,
+		byte(ua.AccessLevelsCurrentRead|ua.AccessLevelsCurrentWrite),
+		0, false, nil,
+	)
+	nm.AddNode(node)
+
+	// Log writes arriving over UA-TCP from the IPC client — the Resp_* result
+	// tags and the IPC-owned St_* session tags. The 1 Hz St_HB heartbeat is
+	// skipped so the log stays readable; everything else is observable.
+	if name != mailbox.StHB {
+		node.SetWriteValueHandler(func(_ *server.Session, req ua.WriteValue) (ua.DataValue, ua.StatusCode) {
+			log.Printf("IPC [%s] UA-TCP WRITE: %s = %v", s.plcID, name, req.Value.Value)
+			return req.Value, ua.Good
+		})
+	}
+	return node
+}
+
+// dataTypeAndDefault maps a mailbox type to its OPC UA DataType and a typed Go
+// zero value, matching what the IPC client writes/reads.
+func dataTypeAndDefault(typ string) (ua.NodeID, interface{}) {
+	switch typ {
+	case mailbox.TypeBool:
+		return ua.DataTypeIDBoolean, false
+	case mailbox.TypeUint16:
+		return ua.DataTypeIDUInt16, uint16(0)
+	case mailbox.TypeUint32:
+		return ua.DataTypeIDUInt32, uint32(0)
+	case mailbox.TypeInt16:
+		return ua.DataTypeIDInt16, int16(0)
+	case mailbox.TypeInt32:
+		return ua.DataTypeIDInt32, int32(0)
+	default:
+		return ua.DataTypeIDString, ""
+	}
+}
+
+// coerceTag converts v to the tag's declared type so node values always match
+// the OPC UA data type.
+func coerceTag(typ string, v interface{}) interface{} {
+	switch typ {
+	case mailbox.TypeBool:
+		b, _ := v.(bool)
+		return b
+	case mailbox.TypeUint16:
+		return toUint16(v)
+	case mailbox.TypeUint32:
+		return toUint32(v)
+	case mailbox.TypeInt16:
+		return toInt16(v)
+	case mailbox.TypeInt32:
+		return toInt32(v)
+	default:
+		return asString(v)
+	}
+}
+
+func (s *Server) ensurePKI() (certFile, keyFile string, err error) {
+	if err := os.MkdirAll(s.pkiDir, 0755); err != nil {
+		return "", "", err
+	}
+	certFile = filepath.Join(s.pkiDir, "server.crt")
+	keyFile = filepath.Join(s.pkiDir, "server.key")
+
+	if _, err := os.Stat(certFile); err == nil {
+		if _, err := os.Stat(keyFile); err == nil {
+			return certFile, keyFile, nil
 		}
 	}
-}
 
-func (s *Server) handleGetState() Response {
-	return Response{
-		Success: true,
-		State:   s.engine.GetCurrentState(),
-		Data:    s.engine.GetState().GetSnapshot(),
-	}
-}
-
-func (s *Server) handleLogin(data map[string]interface{}) Response {
-	username, _ := data["username"].(string)
-	password, _ := data["password"].(string)
-
-	if err := s.engine.Login(username, password); err != nil {
-		return Response{Success: false, Error: err.Error()}
+	host, _ := os.Hostname()
+	priv, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		return "", "", fmt.Errorf("generate key: %w", err)
 	}
 
-	return Response{
-		Success: true,
-		State:   s.engine.GetCurrentState(),
-	}
-}
-
-func (s *Server) handleSelectOBD(data map[string]interface{}) Response {
-	obd, _ := data["obd"].(string)
-	workstation, _ := data["workstation"].(string)
-
-	if err := s.engine.SelectOBD(obd, workstation); err != nil {
-		return Response{Success: false, Error: err.Error()}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
+	if err != nil {
+		return "", "", fmt.Errorf("serial: %w", err)
 	}
 
-	return Response{
-		Success: true,
-		State:   s.engine.GetCurrentState(),
-	}
-}
-
-func (s *Server) handlePrintSample() Response {
-	if err := s.engine.PrintSample(); err != nil {
-		return Response{Success: false, Error: err.Error()}
-	}
-
-	return Response{
-		Success: true,
-		State:   s.engine.GetCurrentState(),
-	}
-}
-
-func (s *Server) handleClearLine() Response {
-	if err := s.engine.ClearLine(); err != nil {
-		return Response{Success: false, Error: err.Error()}
+	template := x509.Certificate{
+		SerialNumber: serial,
+		Subject:      pkix.Name{CommonName: host},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().AddDate(5, 0, 0),
+		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
+		DNSNames:     []string{host, "localhost"},
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
 	}
 
-	return Response{
-		Success: true,
-		State:   s.engine.GetCurrentState(),
-	}
-}
-
-func (s *Server) handlePreparePrint(data map[string]interface{}) Response {
-	mat, _ := data["mat"].(string)
-	lot, _ := data["lot"].(string)
-	quantity := int32(0)
-	if q, ok := data["quantity"].(float64); ok {
-		quantity = int32(q)
+	derBytes, err := x509.CreateCertificate(rand.Reader, &template, &template, &priv.PublicKey, priv)
+	if err != nil {
+		return "", "", fmt.Errorf("create cert: %w", err)
 	}
 
-	if err := s.engine.PreparePrint(mat, lot, quantity); err != nil {
-		return Response{Success: false, Error: err.Error()}
+	certOut, err := os.Create(filepath.Clean(certFile))
+	if err != nil {
+		return "", "", err
 	}
+	pem.Encode(certOut, &pem.Block{Type: "CERTIFICATE", Bytes: derBytes})
+	certOut.Close()
 
-	return Response{
-		Success: true,
-		State:   s.engine.GetCurrentState(),
+	keyBytes := x509.MarshalPKCS1PrivateKey(priv)
+	keyOut, err := os.OpenFile(filepath.Clean(keyFile), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
+	if err != nil {
+		return "", "", err
 	}
-}
+	pem.Encode(keyOut, &pem.Block{Type: "RSA PRIVATE KEY", Bytes: keyBytes})
+	keyOut.Close()
 
-func (s *Server) handleStartCycle(data map[string]interface{}) Response {
-	cycleTimeMs := int32(30000) // Default 30 seconds
-	if ct, ok := data["cycleTimeMs"].(float64); ok {
-		cycleTimeMs = int32(ct)
-	}
-
-	if err := s.engine.StartCycle(cycleTimeMs); err != nil {
-		return Response{Success: false, Error: err.Error()}
-	}
-
-	return Response{
-		Success: true,
-		State:   s.engine.GetCurrentState(),
-	}
+	log.Printf("[%s] generated self-signed certificate in %s", s.plcID, s.pkiDir)
+	return certFile, keyFile, nil
 }

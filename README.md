@@ -36,7 +36,7 @@ bridges to Loftware SLH over REST.
 │         │  IPC Client    │  HTTP async dispatcher       │
 │         └────────────────┘                              │
 └──────────────────────────┬──────────────────────────────┘
-                           │ HTTP REST :18500
+                           │ HTTP REST :8082
 ┌──────────────────────────┴──────────────────────────────┐
 │              IPC Server (ipc-server)                    │
 │  ┌───────────┐  ┌──────────────┐  ┌────────────────┐   │
@@ -137,7 +137,7 @@ GOTOOLCHAIN=local go build -o bin/plcserver ./plc-simulator/cmd/server
 | Service | URL |
 |---------|-----|
 | HMI | http://localhost:8081 |
-| IPC dashboard | http://localhost:18500 |
+| IPC dashboard | http://localhost:8082 |
 | PLC1 TCP | localhost:4840 |
 | PLC2 TCP | localhost:4841 |
 

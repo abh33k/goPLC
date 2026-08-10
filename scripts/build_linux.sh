@@ -71,7 +71,7 @@ echo ""
 echo "============================================"
 echo " All services started"
 echo "   LMS:  http://localhost:8090"
-echo "   IPC:  http://localhost:18500  (OPC UA: port 4842)"
+echo "   IPC:  http://localhost:8082  (OPC UA clients → 4840/4841)"
 echo "   HMI:  http://localhost:8081"
 echo "============================================"
 echo ""
@@ -92,7 +92,7 @@ WORKDIR /app
 
 COPY . .
 
-EXPOSE 8081 18500 8090 4840 4841 4842
+EXPOSE 8081 8082 8090 4840 4841
 
 CMD ["./run.sh"]
 DF

@@ -131,10 +131,20 @@ This includes blank/empty scan requests, so all PLC scanner events are observabl
 
 ## IPC Conventions
 
-`plc-simulator/internal/engine/ipc_client.go` contains the HTTP client for
-`IPCLogin, IPCSelectOBD, IPCPrintSample, IPCConfirmSample, IPCLineClear,
-IPCPreparePrint, IPCPrepareVerify, IPCVerifyLabel`, and `IPCLogout`.
-Client, handler, bridge, and cross-process integration contracts are tested.
+`plc-simulator/internal/engine/ipc_client.go` contains the IPC provider
+abstraction. `IPCProvider` is implemented by:
+- `httpIPC` (HTTP client for `IPCLogin, IPCSelectOBD, IPCPrintSample,
+  IPCConfirmSample, IPCLineClear, IPCPreparePrint, IPCPrepareVerify,
+  IPCVerifyLabel`, and `IPCLogout`; the global default, `engine.NewHTTPIPCProvider()`).
+- `MailboxIPC` (`internal/opcua/mailbox.go`) — routes IPC over the simulated
+  PLC's OPC UA mailbox tags (`shared/mailbox`). `Login` is mailbox-backed; every
+  other operation falls back to the HTTP provider.
+
+`Manager.AddPLC` wires M1's engine to a `MailboxIPC` provider whose request tags
+it writes directly on the PLC's own OPC UA server node (in-process, no network),
+while the ipc-server reads/writes those same tags over UA-TCP. This is what makes
+M1's login visible to the IPC client. Engine-local providers can be swapped via
+`Engine.SetIPCProvider`; the global `ipc` var is for tests (`SetIPCForTesting`).
 
 Most engine IPC calls return success/failure to the state machine. Data-carrying
 calls return `IPCResult` so `clear_id` and `bcid` can be stored in the batch.

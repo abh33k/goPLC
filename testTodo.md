@@ -8,8 +8,8 @@ of adding test code unless automation is explicitly requested.
 
 ### IPC Runtime
 
-- [ ] Start the IPC server with `./scripts/run-ipc.sh` while an older IPC process is running; confirm the old process is killed and port `18500` is reused.
-- [ ] Open `http://localhost:18500/` and confirm the Logs and Sessions tabs load.
+- [ ] Start the IPC server with `./scripts/run-ipc.sh` while an older IPC process is running; confirm the old process is killed and port `8082` is reused.
+- [ ] Open `http://localhost:8082/` and confirm the Logs and Sessions tabs load.
 - [ ] Log in through the IPC dashboard with valid Loftware credentials.
 - [ ] Confirm invalid credentials do not create a session.
 - [ ] Confirm session data updates after OBD selection, line clearance, and PreparePrint.

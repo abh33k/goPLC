@@ -66,6 +66,11 @@ CreateMonitoredItems/Publish`).
   wire. (Replaces `opcua_dispatch.go` with typed handlers.)
 - **Write-backs**: every completion writes `Resp_Seq` (echo), `Resp_Success`,
   `Resp_Code`, `Resp_Message`, data tags, and refreshed `St_*` session tags.
+- **Batch handoff (M1 → M2)**: after M1's PreparePrint succeeds, the M1
+  connection mirrors the batch identity into M2's IPC-owned `St_BCID`/
+  `St_OBD`/`St_MAT`/`St_LOT`/`St_Qty` tags (a distributed replacement for the
+  in-process `Engine.SyncBatch`). M2's VerifyLabel then has the shared batch it
+  needs with no separate prepare command.
 - **Heartbeat**: a per-connection ticker writes `St_HB` (~1 Hz) so the PLC can
   detect "IPC online/offline".
 - **Reconnect**: on connection loss, exponential backoff, re-create
@@ -162,6 +167,10 @@ IPC-owned (IPC client writes, PLC reads): `St_Operator`, `St_Workstation`,
 `St_LabelsPrinted` (DINT), `St_LabelsTotal` (DINT), `St_ClearID`,
 `St_SampleConfirmed` (BOOL), `St_HB` (UDINT heartbeat).
 
+M2's IPC-owned batch tags (`St_BCID`, `St_OBD`, `St_MAT`, `St_LOT`, `St_Qty`)
+are written by the **M1 connection** as part of the batch handoff (§2) — M2 has
+no prepare command to populate them itself.
+
 PLC-owned (PLC writes, IPC client reads): `St_State` (STRING — IDLE/LOGGED_IN/
 .../RUNNING/CYCLE_COMPLETED), `St_Running` (BOOL), `St_Robot`, `St_BoxCount`
 (DINT), `St_Applied`/`St_Scanned`/`St_Passed`/`St_Rejected` (DINT),
@@ -188,12 +197,13 @@ PLC waits for `Resp_Seq == Req_Seq` before the next strobe. Cross-PLC requests
 | 9 | LabelApplied | PlcID | Robot-paste confirmation |
 | 10 | VerifyLabel | PlcID, BC2D | Scanner event; M2 session; uses shared activeBatch |
 | 11 | CompleteBatch | OBD, BCID | No session required |
-| 12 | PrepareVerify | PlcID, OBD, BCID | M2 verify-prep (parses `<BCID>.lbl`, builds ledger under M2 session) |
 
-**M2 PrepareVerify trigger (decision point):** on the real line M2's own program/
-operator issues code 12 after M1's PreparePrint completes (mirrors the M2 flow
-login → prepare verify → run → acknowledge). In PlcSim, the M2 server auto-issues
-code 12 when M1's prepare succeeds, preserving the current mirror-cycle behavior.
+There is **no M2 prepare command**. M2 needs no IPC round-trip to get ready:
+`core.PreparePrint` already builds the ledger internally under M1's session, and
+M2's engine-level `PrepareVerify` is a local state-machine flip with zero IPC
+calls. M2 readiness is therefore implied by sequencing (see §4.3 batch handoff),
+and the M2 interlock is enforced by M1's program observing M2's published
+`St_State`.
 
 ### 4.6 Error codes (`Resp_Code`)
 
@@ -270,7 +280,7 @@ code 12 when M1's prepare succeeds, preserving the current mirror-cycle behavior
 
 ## 8. Testing steps
 
-- **Unit:** typed dispatch (opcode → `ipccore.Request`) for all 12 codes;
+- **Unit:** typed dispatch (opcode → `ipccore.Request`) for all 11 codes;
   rising-edge detection; string width trim/truncate; FLAG reprint vs advance.
 - **Integration:** PlcSim M1:4840 + M2:4841 servers up → IPC client connects to
   both → drive login/selectOBD/preparePrint via the M1 mailbox → assert
@@ -284,23 +294,68 @@ code 12 when M1's prepare succeeds, preserving the current mirror-cycle behavior
 - Verify with `GOTOOLCHAIN=local go build ./... && go vet ./...` (do not run
   `scripts/` tests unless asked).
 
+## 9. Server ports & legacy backup
+
+### 9.1 IPC server HTTP port (config-driven)
+
+The IPC process hosts the web UI/dashboard. Default listen port is **8082**
+(`config/ipc.yaml` → `port: 8082`). It is fully YAML-configurable via
+`LoadIPCConfig` + the `-config` flag; the `-port` flag overrides for ad-hoc
+runs, and the in-code fallback default in `ipc-server/cmd/ipc/main.go` matches
+the YAML default.
+
+The plc-simulator HMI keeps port **8081** (`config/plc.yaml` → `hmi.port`).
+8082 for IPC and 8081 for the HMI coexist on the same host.
+
+### 9.2 Legacy IPC OPC UA server (4842) — build-tag backup
+
+The v2-era OPC UA **server** code inside `ipc-server` (the 4842 tag mailbox) is
+not built into the binary but is preserved for future reuse. Mechanism:
+
+- `internal/handlers/opcua_server.go` and `internal/handlers/opcua_dispatch.go`
+  carry `//go:build legacy_ipc_opcua_server`; they compile **only** when that
+  tag is passed. The default binary excludes them.
+- The OPC-UA-only helpers `buildResult`/`argString` were split out of the shared
+  `result.go` into a tagged `result_legacy_opcua.go`; the HTTP handlers keep
+  `writeResult`/`asString`.
+- The startup block that lived in `cmd/ipc/main.go` moved to a tagged
+  `legacy_opcua.go` (real implementation) with a `!legacy_ipc_opcua_server`
+  no-op stub, so the wiring point stays in `main.go` but is inert by default.
+- `config.OpcUAConfig` and the `opcua:` block in `config/ipc.yaml` remain so
+  restoring the server "just works".
+
+Restore when needed:
+
+```bash
+GOTOOLCHAIN=local go build -tags legacy_ipc_opcua_server ./...
+```
+
+The `awcullen/opcua` server dependency stays in the module graph regardless —
+PlcSim's M1/M2 OPC UA servers (§3) use the same library.
+
 ## Requirements checklist
 
 **IPC OPC UA client (M1 + M2)**
-- [ ] Connects to two endpoints (`opc.tcp://<m1>:4840`, `opc.tcp://<m2>:4840`)
-      keyed to PLCID `plc.M1` / `plc.M2`; dev defaults `localhost:4840/4841`.
-- [ ] **Per-connection goroutines** — separate subscription/publish loop and
+- [x] Connects to two endpoints (`opc.tcp://<m1>:4840`, `opc.tcp://<m2>:4840`)
+      keyed to PLCID `plc.M1` / `plc.M2`; dev defaults `localhost:4840/4841`
+      (`ipc-server/internal/opcuaclient`, wired in `cmd/ipc/main.go`).
+- [x] **Per-connection goroutines** — separate subscription/publish loop and
       worker per PLC; M1 and M2 requests never share a serialized queue.
-- [ ] Subscription + monitored items on `Req_Strobe`/`Req_Seq`; rising-edge
+- [x] Subscription + monitored items on `Req_Strobe`/`Req_Seq`; rising-edge
       detection triggers exactly one execution per strobe.
-- [ ] Typed dispatch for all 12 codes (§4.5) reaching the shared IPC core;
+- [x] Typed dispatch for all 11 codes (§4.5) reaching the shared IPC core;
       no JSON / no command-name strings on the wire.
-- [ ] Every completion writes `Resp_Seq` echo + `Resp_Success`/`Resp_Code`/
+- [x] Every completion writes `Resp_Seq` echo + `Resp_Success`/`Resp_Code`/
       `Resp_Message` + data tags + refreshed IPC-owned `St_*` tags.
-- [ ] Per-connection heartbeat `St_HB` (~1 Hz); reconnect + resubscribe on drop.
+- [x] Per-connection heartbeat `St_HB` (~1 Hz); reconnect + resubscribe on drop
+      (backoff 1s→30s).
 - [ ] Security: None/Anonymous (dev) → Basic256Sha256 SignAndEncrypt + client
-      cert + user auth (prod).
+      cert + user auth (prod). (Dev path uses `WithInsecureSkipVerify`.)
 - [ ] IPC's OPC UA **server** (port 4842) removed from the architecture.
+- [x] Batch handoff: M1 connection mirrors batch identity into M2's IPC-owned
+      `St_BCID`/`St_OBD`/`St_MAT`/`St_LOT`/`St_Qty` after PreparePrint success
+      (`Manager.handoffToM2`);
+      M2 interlock enforced via M2's published `St_State`.
 
 **PlcSim OPC UA servers (M1 + M2)**
 - [ ] Two real OPC UA servers replace the legacy JSON-over-TCP servers:
@@ -313,11 +368,16 @@ code 12 when M1's prepare succeeds, preserving the current mirror-cycle behavior
       label-ready is synthesized from IPC print write-backs.
 
 **Contract & concurrency**
-- [ ] One-in-flight per PLC mailbox; cross-PLC requests run in parallel.
-- [ ] Ledger store keeps its global mutex across the full read-modify-write.
-- [ ] String widths enforced (trim on read, truncate on write); `Req_Qty`
+- [x] One-in-flight per PLC mailbox; cross-PLC requests run in parallel
+      (buffered strobe channel + per-connection worker goroutines).
+- [x] Ledger store keeps its global mutex across the full read-modify-write.
+- [x] String widths enforced (trim on read, truncate on write); `Req_Qty`
       DINT↔string converted exactly once at the client boundary.
-- [ ] Error codes follow §4.6 (0 success; 4xx/5xx per category).
+- [x] Error codes follow §4.6 (0 success; 4xx/5xx per category).
 - [ ] Sysmac checklist (§7) delivered to the PLC vendor before integration.
-- [ ] Verified with `GOTOOLCHAIN=local go build ./... && go vet ./...` in both
-      `ipc-server/` and `plc-simulator/`.
+- [ ] IPC web server port configurable (`config/ipc.yaml`), default 8082
+      (§9.1); plc-simulator HMI stays on 8081.
+- [ ] Legacy IPC OPC UA server preserved under `legacy_ipc_opcua_server` build
+      tag, excluded from default builds (§9.2).
+- [x] Verified with `GOTOOLCHAIN=local go build ./... && go vet ./...` in both
+      `ipc-server/` and `plc-simulator/` (plus `shared/`).

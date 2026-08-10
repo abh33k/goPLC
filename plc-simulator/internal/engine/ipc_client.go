@@ -46,11 +46,37 @@ func SetIPCForTesting(p IPCProvider) IPCProvider {
 	return previous
 }
 
+// NewHTTPIPCProvider returns a provider that talks to the real IPC server over
+// HTTP. It is the production default and can be wired explicitly to an engine
+// with SetIPCProvider.
+func NewHTTPIPCProvider() IPCProvider {
+	return &httpIPC{}
+}
+
+// SetIPCProvider overrides the IPC provider for this engine only. It is used by
+// Manager to route M1's IPC over the OPC UA mailbox while other engines keep the
+// HTTP provider. A nil provider restores the global default.
+func (e *Engine) SetIPCProvider(p IPCProvider) {
+	e.mu.Lock()
+	e.ipcProvider = p
+	e.mu.Unlock()
+}
+
+// provider returns the engine-local provider if set, otherwise the global one.
+func (e *Engine) provider() IPCProvider {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if e.ipcProvider != nil {
+		return e.ipcProvider
+	}
+	return ipc
+}
+
 func ipcBaseURL() string {
 	if v := os.Getenv("IPC_BASE_URL"); v != "" {
 		return v
 	}
-	return "http://localhost:18500"
+	return "http://localhost:8082"
 }
 
 type httpIPC struct {
@@ -175,68 +201,68 @@ func (e *Engine) IPCLogin(username, password string) bool {
 	if !e.ipcAllowed() {
 		return false
 	}
-	return ipc.Login(e.ipcID(), username, password).Success
+	return e.provider().Login(e.ipcID(), username, password).Success
 }
 
 func (e *Engine) IPCLogout() bool {
 	if !e.ipcAllowed() {
 		return false
 	}
-	return ipc.Logout(e.ipcID()).Success
+	return e.provider().Logout(e.ipcID()).Success
 }
 
 func (e *Engine) IPCSelectOBD(obd, workstation string) bool {
 	if !e.ipcAllowed() {
 		return false
 	}
-	return ipc.SelectOBD(e.ipcID(), obd, workstation).Success
+	return e.provider().SelectOBD(e.ipcID(), obd, workstation).Success
 }
 
 func (e *Engine) IPCPrintSample() bool {
 	if !e.ipcAllowed() {
 		return false
 	}
-	return ipc.PrintSample(e.ipcID()).Success
+	return e.provider().PrintSample(e.ipcID()).Success
 }
 
 func (e *Engine) IPCConfirmSample() bool {
 	if !e.ipcAllowed() {
 		return false
 	}
-	return ipc.ConfirmSample(e.ipcID()).Success
+	return e.provider().ConfirmSample(e.ipcID()).Success
 }
 
 func (e *Engine) IPCLineClear() IPCResult {
 	if !e.ipcAllowed() {
 		return IPCResult{Success: false, Message: "IPC connection fault"}
 	}
-	return ipc.LineClear(e.ipcID())
+	return e.provider().LineClear(e.ipcID())
 }
 
 func (e *Engine) IPCPreparePrint(mat, lot string, quantity int32) IPCResult {
 	if !e.ipcAllowed() {
 		return IPCResult{Success: false, Message: "IPC connection fault"}
 	}
-	return ipc.PreparePrint(e.ipcID(), mat, lot, quantity)
+	return e.provider().PreparePrint(e.ipcID(), mat, lot, quantity)
 }
 
 func (e *Engine) IPCVerifyLabel(bc2d string) bool {
 	if !e.ipcAllowed() {
 		return false
 	}
-	return ipc.VerifyLabel(e.ipcID(), bc2d).Success
+	return e.provider().VerifyLabel(e.ipcID(), bc2d).Success
 }
 
 func (e *Engine) IPCLabelApplied() bool {
 	if !e.ipcAllowed() {
 		return false
 	}
-	return ipc.LabelApplied(e.ipcID()).Success
+	return e.provider().LabelApplied(e.ipcID()).Success
 }
 
 func (e *Engine) IPCPrintRequest(flag int) IPCResult {
 	if !e.ipcAllowed() {
 		return IPCResult{Success: false, Message: "IPC connection fault"}
 	}
-	return ipc.PrintRequest(e.ipcID(), flag)
+	return e.provider().PrintRequest(e.ipcID(), flag)
 }

@@ -35,6 +35,16 @@ type Core struct {
 	activeBatch *batchContext
 }
 
+// defaultCore is the process-wide Core shared by the HTTP handlers and the OPC
+// UA client, so activeBatch (set on PreparePrint) is visible to VerifyLabel
+// regardless of which interface the request arrived over.
+var defaultCore = New()
+
+// Default returns the process-wide Core instance.
+func Default() *Core {
+	return defaultCore
+}
+
 func New() *Core {
 	return &Core{}
 }

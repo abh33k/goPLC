@@ -1,5 +1,5 @@
 ipc:
-  url: "http://localhost:18500"
+  url: "http://localhost:8082"
   opcuaEndpoint: "opc.tcp://localhost:4842"
 
 plcs:

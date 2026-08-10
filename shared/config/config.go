@@ -54,9 +54,12 @@ type WorkflowConfig struct {
 	CycleTimeMs int32 `yaml:"cycleTimeMs"`
 }
 
-// OpcUAConfig holds OPC UA server settings for the IPC server.
+// OpcUAConfig holds OPC UA settings for the IPC server.
 type OpcUAConfig struct {
 	Port int `yaml:"port"`
+	// Namespace is the OPC UA namespace URI that hosts the mailbox tags for the
+	// IPC OPC UA client. Defaults to the mailbox contract URI when empty.
+	Namespace string `yaml:"namespace"`
 }
 
 // IPCConfig is the configuration for the IPC server

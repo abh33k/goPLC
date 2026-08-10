@@ -7,6 +7,9 @@ require (
 	github.com/gorilla/websocket v1.5.3
 )
 
-require gopkg.in/yaml.v3 v3.0.1 // indirect
+require (
+	github.com/awcullen/opcua v1.4.0 // indirect
+	gopkg.in/yaml.v3 v3.0.1 // indirect
+)
 
 replace github.com/abheek/goPLC/shared => ../shared
