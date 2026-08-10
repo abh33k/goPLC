@@ -4,7 +4,7 @@ cd /home/abheek/projects/goPLC
 
 OUT="linux-export"
 rm -rf "$OUT"
-mkdir -p "$OUT"/{plc-simulator/web/static/{js,assets},config,LabelDL,gen,logs}
+mkdir -p "$OUT"/{plc-simulator/web/static/{js,assets},config,LabelDL,label_templates,logs}
 
 LDFLAGS="-s -w"
 
@@ -35,9 +35,7 @@ cat > "$OUT/requirements.txt" << 'REQ'
 asyncua>=1.1
 REQ
 
-if [ -d /home/abheek/projects/goLMS/gen ]; then
-  cp -r /home/abheek/projects/goLMS/gen/* "$OUT/gen/"
-fi
+cp -r /home/abheek/projects/goLMS/label_templates/. "$OUT/label_templates/"
 
 echo "Creating run.sh..."
 cat > "$OUT/run.sh" << 'SH'
@@ -101,4 +99,5 @@ echo "Packaging tar.gz..."
 rm -f linux-export.tar.gz
 tar -czf linux-export.tar.gz "$OUT/"
 
+rm -rf "$OUT"
 echo "Done. Created linux-export.tar.gz ($(du -sh linux-export.tar.gz | cut -f1))"
