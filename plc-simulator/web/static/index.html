@@ -147,6 +147,10 @@
         .estop-control { border-color: var(--danger); color: var(--danger); }
         .estop-control.estop-active { background: var(--danger); color: var(--on-dark); }
         .system-status { min-height: 18px; color: var(--mute); font-size: 11px; text-align: right; }
+        .ipc-status { margin: -4px 0 8px; font-size: 11px; font-weight: 700; letter-spacing: 0.3px; }
+        .ipc-status.connected { color: var(--success); }
+        .ipc-status.disconnected { color: var(--danger); }
+        .ipc-status.checking { color: var(--warning); }
 
         .plc-panels { display: flex; gap: 12px; justify-content: flex-start; margin-bottom: 24px; }
         .plc-panel {
@@ -390,6 +394,7 @@
                 <div class="plc-panels">
                     <div class="plc-panel" id="m1-panel">
                         <h2>[M1] Print &amp; Apply</h2>
+                        <div class="ipc-status checking" id="m1-ipc-status">IPC: CHECKING</div>
                         <div class="panel-user" id="m1-user"></div>
                         <div class="panel-main" id="m1-main"></div>
                         <div class="panel-message" id="m1-message"></div>
@@ -399,6 +404,7 @@
 
                     <div class="plc-panel" id="m2-panel">
                         <h2>[M2] Verification</h2>
+                        <div class="ipc-status checking" id="m2-ipc-status">IPC: CHECKING</div>
                         <div class="panel-user" id="m2-user"></div>
                         <div class="panel-main" id="m2-main"></div>
                         <div class="panel-message" id="m2-message"></div>
@@ -457,6 +463,6 @@
 
     </div>
 
-    <script src="/static/js/app.js?v=32"></script>
+    <script src="/static/js/app.js?v=33"></script>
 </body>
 </html>

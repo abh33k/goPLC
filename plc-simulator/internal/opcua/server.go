@@ -32,10 +32,11 @@ type Server struct {
 	port   int
 	pkiDir string
 
-	srv  *server.Server
-	nodes map[string]*server.VariableNode
-	mu    sync.RWMutex
-	stop  chan struct{}
+	srv           *server.Server
+	nodes         map[string]*server.VariableNode
+	mu            sync.RWMutex
+	stop          chan struct{}
+	lastHeartbeat time.Time
 }
 
 // Config holds server configuration.
@@ -119,8 +120,27 @@ func (s *Server) Start() error {
 			}
 		}
 	}()
+	go s.monitorIPCHeartbeat()
 
 	return nil
+}
+
+func (s *Server) monitorIPCHeartbeat() {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			s.mu.RLock()
+			last := s.lastHeartbeat
+			s.mu.RUnlock()
+			if last.IsZero() || time.Since(last) > 3*time.Second {
+				s.engine.SetIPCConnected(false)
+			}
+		case <-s.stop:
+			return
+		}
+	}
 }
 
 // Stop halts the OPC UA server.
@@ -213,6 +233,19 @@ func (s *Server) addVar(nm *server.NamespaceManager, nsIndex uint16, parentID ua
 	if name != mailbox.StHB {
 		node.SetWriteValueHandler(func(_ *server.Session, req ua.WriteValue) (ua.DataValue, ua.StatusCode) {
 			log.Printf("IPC [%s] UA-TCP WRITE: %s = %v", s.plcID, name, req.Value.Value)
+			if name == mailbox.StIPCConnected {
+				if connected, ok := req.Value.Value.(bool); ok {
+					s.engine.SetIPCConnected(connected)
+				}
+			}
+			return req.Value, ua.Good
+		})
+	} else {
+		node.SetWriteValueHandler(func(_ *server.Session, req ua.WriteValue) (ua.DataValue, ua.StatusCode) {
+			s.mu.Lock()
+			s.lastHeartbeat = time.Now()
+			s.mu.Unlock()
+			s.engine.SetIPCConnected(true)
 			return req.Value, ua.Good
 		})
 	}

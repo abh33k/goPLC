@@ -73,6 +73,7 @@ const (
 	StClearID         = "St_ClearID"
 	StSampleConfirmed = "St_SampleConfirmed"
 	StHB              = "St_HB"
+	StIPCConnected    = "St_IPCConnected"
 )
 
 // PLC-owned state tags — PLC writes, IPC client reads.
@@ -162,6 +163,7 @@ var tagDefs = []TagDef{
 	{StClearID, TypeString, 32},
 	{StSampleConfirmed, TypeBool, 0},
 	{StHB, TypeUint32, 0},
+	{StIPCConnected, TypeBool, 0},
 
 	{StState, TypeString, 32},
 	{StRunning, TypeBool, 0},

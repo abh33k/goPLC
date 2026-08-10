@@ -124,6 +124,13 @@ func (c *connection) serve(parent context.Context) error {
 		return err
 	}
 
+	defer c.markIPCDisconnected()
+	if err := c.setIPCConnected(ctx, true); err != nil {
+		// Keep the mailbox usable while older PLC programs are being upgraded
+		// to expose St_IPCConnected. The heartbeat remains the fallback signal.
+		logx.Warnf("opcuaclient %s: could not publish connected status: %v", c.plcID, err)
+	}
+
 	go c.heartbeat(ctx)
 	go c.worker(ctx)
 
@@ -132,6 +139,18 @@ func (c *connection) serve(parent context.Context) error {
 		return fmt.Errorf("publish loop: %w", err)
 	}
 	return nil
+}
+
+func (c *connection) setIPCConnected(ctx context.Context, connected bool) error {
+	return c.write(ctx, map[string]interface{}{mailbox.StIPCConnected: connected})
+}
+
+func (c *connection) markIPCDisconnected() {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := c.setIPCConnected(ctx, false); err != nil {
+		logx.Warnf("opcuaclient %s: could not publish disconnected status: %v", c.plcID, err)
+	}
 }
 
 func (c *connection) setClient(ch *client.Client) {

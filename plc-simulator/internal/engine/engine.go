@@ -56,6 +56,7 @@ type Engine struct {
 
 	// activeFaults holds the current device fault states keyed by device ID.
 	activeFaults map[string]types.FaultState
+	ipcConnected bool
 
 	ipcTasks   chan ipcTask
 	ipcReplies chan ipcReply
@@ -79,15 +80,15 @@ type executeController struct {
 	labelsTotal      int32
 	printDone        bool
 
-	plateEmptyEdge bool
-	prevPlateEmpty bool
-	prevPickFailed bool
-	prevAtScanner  bool
+	plateEmptyEdge  bool
+	prevPlateEmpty  bool
+	prevPickFailed  bool
+	prevAtScanner   bool
 	prevPasteDone   bool
 	prevPasteFailed bool
-	needsVerify    bool
-	gateOn         bool
-	gatePass       bool
+	needsVerify     bool
+	gateOn          bool
+	gatePass        bool
 
 	dispenseOn  bool
 	releaseOn   bool
@@ -871,6 +872,7 @@ func (e *Engine) panelSnapshot() map[string]interface{} {
 		"elapsedTimeMs":     e.state.ElapsedTimeMs,
 		"fault":             e.faultType != "",
 		"faultType":         e.faultType,
+		"ipcConnected":      e.ipcConnected,
 		"labelsApplied":     e.stats.labelsApplied,
 		"labelsScanned":     e.stats.labelsScanned,
 		"labelsPassed":      e.stats.labelsPassed,
@@ -1147,6 +1149,20 @@ func (e *Engine) GetFaultType() string {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	return e.faultType
+}
+
+// SetIPCConnected records whether the IPC OPC-UA client has an active mailbox
+// connection to this PLC. Repeated values do not generate redundant updates.
+func (e *Engine) SetIPCConnected(connected bool) {
+	e.mu.Lock()
+	if e.ipcConnected == connected {
+		e.mu.Unlock()
+		return
+	}
+	e.ipcConnected = connected
+	e.state.LastUpdate = time.Now()
+	e.mu.Unlock()
+	e.notifyUpdate()
 }
 
 // ResetError clears a printing or pick fault and re-issues the current label

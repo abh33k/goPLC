@@ -92,6 +92,24 @@ function renderDefaultScreens() {
     renderM1Variables('IDLE', {});
     renderM2Screen('IDLE', {});
     renderM2Variables('IDLE', {});
+    updateIPCStatus('PLC1', undefined);
+    updateIPCStatus('PLC2', undefined);
+}
+
+function updateIPCStatus(plc, connected) {
+    const id = plc === 'PLC1' ? 'm1-ipc-status' : 'm2-ipc-status';
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (connected === true) {
+        el.className = 'ipc-status connected';
+        el.textContent = 'IPC: CONNECTED';
+    } else if (connected === false) {
+        el.className = 'ipc-status disconnected';
+        el.textContent = 'IPC: DISCONNECTED';
+    } else {
+        el.className = 'ipc-status checking';
+        el.textContent = 'IPC: CHECKING';
+    }
 }
 
 function connectWebSocket() {
@@ -127,6 +145,8 @@ function connectWebSocket() {
     ws.onclose = () => {
         console.log('WebSocket disconnected');
         updateConnectionStatus(false);
+        updateIPCStatus('PLC1', undefined);
+        updateIPCStatus('PLC2', undefined);
         attemptReconnect();
     };
 
@@ -175,6 +195,7 @@ function showStatus(plc, message, type) {
 function handlePLCUpdate(data) {
     if (data.PLC1) {
         const d = data.PLC1.data || {};
+        updateIPCStatus('PLC1', d.ipcConnected);
         updateAutoFeedToggle(!!d.autoFeed);
         updateSpeedControls(d);
         seedDeviceFaults('PLC1', d.activeFaults || {});
@@ -191,6 +212,7 @@ function handlePLCUpdate(data) {
     }
     if (data.PLC2) {
         const d = data.PLC2.data || {};
+        updateIPCStatus('PLC2', d.ipcConnected);
         seedDeviceFaults('PLC2', d.activeFaults || {});
         const changed = data.PLC2.state !== prevState.PLC2;
         plcData.PLC2 = data.PLC2;

@@ -6,8 +6,12 @@
     const batchList = document.getElementById('batch-list');
     const batchCount = document.getElementById('batch-count');
     const loginError = document.getElementById('loginError');
+    const batchesTab = document.querySelector('.tab[data-tab="batches"]');
+    const batchesContent = document.getElementById('tab-batches');
     let logCount = 0;
     let loggedInUser = '';
+    let csrfToken = '';
+    let logStream = null;
 
     function formatTs(ts) {
         if (!ts) return '';
@@ -16,37 +20,61 @@
         return s;
     }
 
-    // --- Login ---
-    document.getElementById('loginBtn').addEventListener('click', function () {
-        var user = document.getElementById('loginUser').value.trim();
-        var pass = document.getElementById('loginPass').value.trim();
-        if (!user || !pass) { loginError.textContent = 'Enter username and password'; return; }
-        loginError.textContent = '';
-        fetch('/ipc/IPCLogin', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ USER: user, PSWD: pass })
-        }).then(function (r) { return r.json(); }).then(function (data) {
-            if (data.success === true) {
-                loggedInUser = user;
-                localStorage.setItem('ipcUser', user);
-                renderLoggedIn();
-            } else {
+    // --- Dashboard authentication ---
+    function setAuthenticated(authenticated) {
+        if (batchesTab) batchesTab.style.display = authenticated ? '' : 'none';
+        if (batchesContent) batchesContent.style.display = authenticated ? '' : 'none';
+        if (!authenticated && document.getElementById('tab-logs')) {
+            document.getElementById('tab-logs').classList.add('active');
+        }
+    }
+
+    function bindLogin() {
+        var button = document.getElementById('loginBtn');
+        if (!button) return;
+        button.addEventListener('click', function () {
+            var user = document.getElementById('loginUser').value.trim();
+            var pass = document.getElementById('loginPass').value;
+            if (!user || !pass) { loginError.textContent = 'Enter username and password'; return; }
+            loginError.textContent = '';
+            fetch('/api/auth/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ USER: user, PSWD: pass })
+            }).then(function (r) { return r.json(); }).then(function (data) {
+                if (data.success === true) {
+                    return loadCurrentUser();
+                }
                 loginError.textContent = data.message || 'Login failed';
-            }
-        }).catch(function () {
-            loginError.textContent = 'Connection error';
+            }).catch(function () {
+                loginError.textContent = 'Connection error';
+            });
         });
-    });
+    }
+
+    function loadCurrentUser() {
+        return fetch('/api/auth/me').then(function (r) {
+            if (!r.ok) throw new Error('not authenticated');
+            return r.json();
+        }).then(function (data) {
+            loggedInUser = data.operator || '';
+            csrfToken = data.csrf_token || '';
+            renderLoggedIn();
+            setAuthenticated(true);
+            startLogStream();
+        });
+    }
 
     function renderLoggedIn() {
         document.getElementById('loginBar').innerHTML =
-            '<span class="logged-in">Logged in as <strong>' + loggedInUser + '</strong></span>' +
+            '<span class="logged-in">Logged in as <strong></strong></span>' +
             '<button class="logout-btn" id="logoutBtn">Logout</button>';
+        document.querySelector('#loginBar strong').textContent = loggedInUser;
         document.getElementById('logoutBtn').addEventListener('click', function () {
-            loggedInUser = '';
-            localStorage.removeItem('ipcUser');
-            location.reload();
+            fetch('/api/auth/logout', {
+                method: 'POST',
+                headers: { 'X-CSRF-Token': csrfToken }
+            }).finally(function () { location.reload(); });
         });
     }
 
@@ -56,7 +84,7 @@
         document.getElementById('tab-' + name).classList.add('active');
         document.querySelectorAll('.tab').forEach(function (t) { t.classList.remove('active'); });
         document.querySelector('.tab[data-tab="' + name + '"]').classList.add('active');
-        if (name === 'batches') loadBatches();
+        if (name === 'batches' && loggedInUser) loadBatches();
     }
 
     document.querySelectorAll('.tab:not(.disabled)').forEach(function (tab) {
@@ -75,7 +103,10 @@
 
     function loadBatches() {
         fetch('/api/batches')
-            .then(function (r) { return r.json(); })
+            .then(function (r) {
+                if (r.status === 401) throw new Error('not authenticated');
+                return r.json();
+            })
             .then(renderBatches)
             .catch(function () {
                 batchList.innerHTML = '<div class="batches-error">Failed to load batches</div>';
@@ -128,8 +159,8 @@
         btn.textContent = '...';
         fetch('/ipc/IPCCompleteBatch', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ OPERATOR: loggedInUser, OBD: obd, BCID: bcid })
+            body: JSON.stringify({ OBD: obd, BCID: bcid }),
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken }
         }).then(function (r) { return r.json(); }).then(function (data) {
             if (data.success) {
                 loadBatches();
@@ -227,26 +258,28 @@
     }
 
     // --- EventSource (logs) ---
-    const es = new EventSource('/logs/stream');
-    es.addEventListener('init', function (e) {
-        const entries = JSON.parse(e.data);
-        entries.forEach(appendLog);
-    });
-    es.addEventListener('log', function (e) {
-        appendLog(JSON.parse(e.data));
-    });
-    es.onerror = function () {
-        countSpan.textContent = 'disconnected - reconnecting...';
-    };
+    function startLogStream() {
+        if (logStream) logStream.close();
+        logStream = new EventSource('/logs/stream');
+        logStream.addEventListener('init', function (e) {
+            const entries = JSON.parse(e.data);
+            entries.forEach(appendLog);
+        });
+        logStream.addEventListener('log', function (e) {
+            appendLog(JSON.parse(e.data));
+        });
+        logStream.onerror = function () {
+            countSpan.textContent = 'disconnected - reconnecting...';
+        };
+    }
 
     // --- Expose for onclick handlers in dynamically generated HTML ---
     window.completeBatch = completeBatch;
     window.showConfirmDialog = showConfirmDialog;
 
-    // --- Restore login from localStorage ---
-    var saved = localStorage.getItem('ipcUser');
-    if (saved) {
-        loggedInUser = saved;
-        renderLoggedIn();
-    }
+    setAuthenticated(false);
+    bindLogin();
+    loadCurrentUser().catch(function () {
+        setAuthenticated(false);
+    });
 })();

@@ -20,13 +20,16 @@ func newMux() *http.ServeMux {
 	mux.HandleFunc("/ipc/IPCVerifyLabel", handlers.VerifyLabel)
 	mux.HandleFunc("/ipc/IPCLabelApplied", handlers.LabelApplied)
 	mux.HandleFunc("/ipc/IPCPrintRequest", handlers.PrintRequest)
-	mux.HandleFunc("/ipc/IPCCompleteBatch", handlers.CompleteBatch)
-	mux.HandleFunc("/api/batches", handlers.Batches)
-	mux.HandleFunc("/api/batches/detail", handlers.BatchDetail)
+	mux.Handle("/ipc/IPCCompleteBatch", webui.RequireMutation(http.HandlerFunc(handlers.CompleteBatch)))
+	mux.Handle("/api/batches", webui.RequireAuth(http.HandlerFunc(handlers.Batches)))
+	mux.Handle("/api/batches/detail", webui.RequireAuth(http.HandlerFunc(handlers.BatchDetail)))
+	mux.HandleFunc("/api/auth/login", webui.DashboardLogin)
+	mux.HandleFunc("/api/auth/me", webui.DashboardMe)
+	mux.HandleFunc("/api/auth/logout", webui.DashboardLogout)
 
 	mux.HandleFunc("/", webui.Dashboard)
 	mux.HandleFunc("/static/", webui.Static)
-	mux.HandleFunc("/logs", webui.Logs)
-	mux.HandleFunc("/logs/stream", webui.LogsStream)
+	mux.Handle("/logs", webui.RequireAuth(http.HandlerFunc(webui.Logs)))
+	mux.Handle("/logs/stream", webui.RequireAuth(http.HandlerFunc(webui.LogsStream)))
 	return mux
 }
