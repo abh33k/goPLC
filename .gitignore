@@ -44,6 +44,9 @@ LabelDL/
 # Configuration (contains secrets)
 config/config.yaml
 
+# Local deployment scripts (contains credentials)
+scripts/dropLinuxBinaries.sh
+
 # Compiled binaries
 plc-simulator/plc
 plc-simulator/hmi
