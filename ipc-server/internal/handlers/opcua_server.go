@@ -24,6 +24,7 @@ import (
 	"github.com/awcullen/opcua/server"
 	"github.com/awcullen/opcua/ua"
 
+	"github.com/abheek/goPLC/ipc-server/internal/audit"
 	"github.com/abheek/goPLC/ipc-server/internal/bridge"
 	"github.com/abheek/goPLC/ipc-server/internal/ipccore"
 	"github.com/abheek/goPLC/ipc-server/internal/session"
@@ -72,11 +73,11 @@ func (s *Server) Start() error {
 
 	srv, err := server.New(
 		ua.ApplicationDescription{
-			ApplicationURI:   fmt.Sprintf("urn:%s:goplc-ipc", host),
-			ProductURI:       "https://github.com/abheek/goPLC",
-			ApplicationName:  ua.LocalizedText{Text: "goPLC IPC Server", Locale: "en"},
-			ApplicationType:  ua.ApplicationTypeServer,
-			DiscoveryURLs:    []string{endpointURL},
+			ApplicationURI:  fmt.Sprintf("urn:%s:goplc-ipc", host),
+			ProductURI:      "https://github.com/abheek/goPLC",
+			ApplicationName: ua.LocalizedText{Text: "goPLC IPC Server", Locale: "en"},
+			ApplicationType: ua.ApplicationTypeServer,
+			DiscoveryURLs:   []string{endpointURL},
 		},
 		certFile,
 		keyFile,
@@ -290,6 +291,12 @@ func (s *Server) executeCommand() {
 	var sessionKey string
 	var req ipccore.Request
 	var res ipccore.Result
+	correlation := fmt.Sprintf("opcua-%d", time.Now().UnixNano())
+	eventType := "PLC_REQUEST"
+	if strings.EqualFold(cmdType, "completebatch") {
+		eventType = "M2_ACK_COMPLETION"
+	}
+	audit.Record(audit.Input{EventType: eventType, Direction: "INBOUND", Source: "PLC", Endpoint: cmdType, CorrelationID: correlation, RequestData: args, Details: "OPC-UA IPC request received"})
 
 	switch strings.ToLower(cmdType) {
 	case "login":
@@ -319,7 +326,15 @@ func (s *Server) executeCommand() {
 	}
 
 	s.setResp(reqID, success, message)
+	audit.Record(audit.Input{EventType: "PLC_RESPONSE", Direction: "OUTBOUND", Source: "IPC", PLCID: sessionKey, Operator: operatorForPLC(sessionKey), Endpoint: cmdType, CorrelationID: correlation, ResponseData: map[string]interface{}{"success": success, "message": message}, Success: success, Details: "OPC-UA IPC response sent"})
 	s.syncState(sessionKey, req, res)
+}
+
+func operatorForPLC(plcID string) string {
+	if sess := session.Get(plcID); sess != nil {
+		return sess.Operator
+	}
+	return ""
 }
 
 func (s *Server) syncState(plcID string, req ipccore.Request, res ipccore.Result) {

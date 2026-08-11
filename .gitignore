@@ -55,3 +55,10 @@ samples/
 /go.sum
 linux-export.tar.gz
 pki/
+
+# IPC runtime database
+/data/
+
+# Graphify local cache and interpreter metadata
+graphify-out/cache/
+graphify-out/.graphify_*

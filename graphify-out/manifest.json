@@ -1,0 +1,382 @@
+{
+  "/home/abheek/projects/goPLC/ipc-server/internal/webui/audit.go": {
+    "mtime": 1786405830.6155245,
+    "ast_hash": "8af5d8036f1220c0be0b96642e060c74",
+    "semantic_hash": "8af5d8036f1220c0be0b96642e060c74"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/internal/webui/webui.go": {
+    "mtime": 1786405137.6525726,
+    "ast_hash": "f559cc9026e17f3d453413b28920586b",
+    "semantic_hash": "f559cc9026e17f3d453413b28920586b"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/internal/webui/auth.go": {
+    "mtime": 1786405788.3643446,
+    "ast_hash": "6a8bb87fa58291908ffb314c4d30ce48",
+    "semantic_hash": "6a8bb87fa58291908ffb314c4d30ce48"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/internal/webui/auth_test.go": {
+    "mtime": 1786405750.7821844,
+    "ast_hash": "701f3fe3533d5470d3669cd567afc49c",
+    "semantic_hash": "701f3fe3533d5470d3669cd567afc49c"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/internal/webui/static/app.js": {
+    "mtime": 1786407116.9110026,
+    "ast_hash": "b95adab5fcf005fe487d990a797ef86f",
+    "semantic_hash": "b95adab5fcf005fe487d990a797ef86f"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/internal/ipccore/core.go": {
+    "mtime": 1786407869.055195,
+    "ast_hash": "4207a8a21c4610cac8f8563e9b5f1912",
+    "semantic_hash": "4207a8a21c4610cac8f8563e9b5f1912"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/internal/ipccore/types.go": {
+    "mtime": 1786405137.6515725,
+    "ast_hash": "50055f334716fc2dc0d3a1119c63a93e",
+    "semantic_hash": "50055f334716fc2dc0d3a1119c63a93e"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/internal/handlers/result_legacy_opcua.go": {
+    "mtime": 1786405137.6515725,
+    "ast_hash": "e2fcff93a9633b5b13b9df050fbeea90",
+    "semantic_hash": "e2fcff93a9633b5b13b9df050fbeea90"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/internal/handlers/opcua_server.go": {
+    "mtime": 1786405830.6165245,
+    "ast_hash": "e5c024c58685ebb2e340e0c9b99a60e6",
+    "semantic_hash": "e5c024c58685ebb2e340e0c9b99a60e6"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/internal/handlers/result.go": {
+    "mtime": 1786405137.6515725,
+    "ast_hash": "de0b17bcc3a08bd5e021bce8acdb863e",
+    "semantic_hash": "de0b17bcc3a08bd5e021bce8acdb863e"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/internal/handlers/http.go": {
+    "mtime": 1786407869.055195,
+    "ast_hash": "46eea96c4a8090e284a802da42c53b53",
+    "semantic_hash": "46eea96c4a8090e284a802da42c53b53"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/internal/handlers/opcua_dispatch.go": {
+    "mtime": 1786405137.6515725,
+    "ast_hash": "38dbbfe06098a03068fae4de89095fe4",
+    "semantic_hash": "38dbbfe06098a03068fae4de89095fe4"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/internal/downloader/downloader.go": {
+    "mtime": 1786405137.6505725,
+    "ast_hash": "472d501eb3af10c6d37e5d847bde2d65",
+    "semantic_hash": "472d501eb3af10c6d37e5d847bde2d65"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/internal/opcuaclient/connection.go": {
+    "mtime": 1786405137.6515725,
+    "ast_hash": "cf5a47e9adca6b6844cec7f0d208583f",
+    "semantic_hash": "cf5a47e9adca6b6844cec7f0d208583f"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/internal/opcuaclient/manager.go": {
+    "mtime": 1786405137.6515725,
+    "ast_hash": "235759edf947f180f3290b72facf0163",
+    "semantic_hash": "235759edf947f180f3290b72facf0163"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/internal/opcuaclient/values.go": {
+    "mtime": 1786405137.6525726,
+    "ast_hash": "a7e88491eb7fe47c852e30383324ed37",
+    "semantic_hash": "a7e88491eb7fe47c852e30383324ed37"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/internal/opcuaclient/dispatch.go": {
+    "mtime": 1786407869.055195,
+    "ast_hash": "e752863616283e2a4bba68822b544a21",
+    "semantic_hash": "e752863616283e2a4bba68822b544a21"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/internal/verification/store.go": {
+    "mtime": 1786405137.6525726,
+    "ast_hash": "f8efac06a58e834c3ff8a7fab7a705a2",
+    "semantic_hash": "f8efac06a58e834c3ff8a7fab7a705a2"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/internal/verification/lbl.go": {
+    "mtime": 1786405137.6525726,
+    "ast_hash": "aab8dd04d04d9f7ceb13520ec99914a9",
+    "semantic_hash": "aab8dd04d04d9f7ceb13520ec99914a9"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/internal/batches/store.go": {
+    "mtime": 1786405137.6505725,
+    "ast_hash": "6c5bf74c05f8a8ea69e5790e812ba3d4",
+    "semantic_hash": "6c5bf74c05f8a8ea69e5790e812ba3d4"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/internal/printer/printer.go": {
+    "mtime": 1786405137.6525726,
+    "ast_hash": "c9d928c3b75760a3be4e5eebcdc97353",
+    "semantic_hash": "c9d928c3b75760a3be4e5eebcdc97353"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/internal/bridge/bridge.go": {
+    "mtime": 1786407116.9110026,
+    "ast_hash": "7549a12b2c7db9508ae0300127037599",
+    "semantic_hash": "7549a12b2c7db9508ae0300127037599"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/internal/audit/audit.go": {
+    "mtime": 1786405830.6175244,
+    "ast_hash": "1c5fbb140c6d537de248d2af333e33dc",
+    "semantic_hash": "1c5fbb140c6d537de248d2af333e33dc"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/internal/audit/store.go": {
+    "mtime": 1786405757.021211,
+    "ast_hash": "424ad5fb6f86dd911957de7b69964be8",
+    "semantic_hash": "424ad5fb6f86dd911957de7b69964be8"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/internal/session/session.go": {
+    "mtime": 1786405137.6525726,
+    "ast_hash": "cb2443ae5dcb69beb900f8919d8e0956",
+    "semantic_hash": "cb2443ae5dcb69beb900f8919d8e0956"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/internal/logx/logx.go": {
+    "mtime": 1786405137.6515725,
+    "ast_hash": "78d31a833d5464aeb9d238aeccf13244",
+    "semantic_hash": "78d31a833d5464aeb9d238aeccf13244"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/cmd/ipc/legacy_opcua.go": {
+    "mtime": 1786405137.6505725,
+    "ast_hash": "7e22350f3bb290066c68c64e92cc718d",
+    "semantic_hash": "7e22350f3bb290066c68c64e92cc718d"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/cmd/ipc/audit_middleware.go": {
+    "mtime": 1786407878.3202345,
+    "ast_hash": "fe33158510ff22e587f6b8e10264112f",
+    "semantic_hash": "fe33158510ff22e587f6b8e10264112f"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/cmd/ipc/routes_test.go": {
+    "mtime": 1786405137.6505725,
+    "ast_hash": "02421c70797f8ac9de735f33f84e8996",
+    "semantic_hash": "02421c70797f8ac9de735f33f84e8996"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/cmd/ipc/routes.go": {
+    "mtime": 1786407869.055195,
+    "ast_hash": "3542cbb3a48822b6216a3508eb04666c",
+    "semantic_hash": "3542cbb3a48822b6216a3508eb04666c"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/cmd/ipc/main.go": {
+    "mtime": 1786405801.2023993,
+    "ast_hash": "154a137ca264f188220978547b8082d3",
+    "semantic_hash": "154a137ca264f188220978547b8082d3"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/cmd/ipc/legacy_opcua_stub.go": {
+    "mtime": 1786405137.6505725,
+    "ast_hash": "dd03acd95f44a5c54cf5f9a8859c26ba",
+    "semantic_hash": "dd03acd95f44a5c54cf5f9a8859c26ba"
+  },
+  "/home/abheek/projects/goPLC/shared/config/config.go": {
+    "mtime": 1786405691.9649339,
+    "ast_hash": "7d3ae6f9d2db4c11cacd472b83a18e13",
+    "semantic_hash": "7d3ae6f9d2db4c11cacd472b83a18e13"
+  },
+  "/home/abheek/projects/goPLC/shared/types/io.go": {
+    "mtime": 1786405137.8635736,
+    "ast_hash": "7cbaed4df694c259464c3edb065f4330",
+    "semantic_hash": "7cbaed4df694c259464c3edb065f4330"
+  },
+  "/home/abheek/projects/goPLC/shared/types/faults.go": {
+    "mtime": 1786405137.8635736,
+    "ast_hash": "2271a4fbefb6e9619e5d2a7ad6cc7f29",
+    "semantic_hash": "2271a4fbefb6e9619e5d2a7ad6cc7f29"
+  },
+  "/home/abheek/projects/goPLC/shared/types/types.go": {
+    "mtime": 1786405137.8635736,
+    "ast_hash": "97875e75e76319b95f25b152eb345307",
+    "semantic_hash": "97875e75e76319b95f25b152eb345307"
+  },
+  "/home/abheek/projects/goPLC/shared/logging/daily.go": {
+    "mtime": 1786405137.8635736,
+    "ast_hash": "14a2f12df19892632ce8b2063d1ec301",
+    "semantic_hash": "14a2f12df19892632ce8b2063d1ec301"
+  },
+  "/home/abheek/projects/goPLC/shared/logging/logger.go": {
+    "mtime": 1786405137.8635736,
+    "ast_hash": "ec28b4b41c25ee1ad7b5626fe826ef03",
+    "semantic_hash": "ec28b4b41c25ee1ad7b5626fe826ef03"
+  },
+  "/home/abheek/projects/goPLC/shared/workflow/state.go": {
+    "mtime": 1786405137.8635736,
+    "ast_hash": "d93efd47fbffbe9f6992a5df825d77a6",
+    "semantic_hash": "d93efd47fbffbe9f6992a5df825d77a6"
+  },
+  "/home/abheek/projects/goPLC/shared/session/session.go": {
+    "mtime": 1786405137.8635736,
+    "ast_hash": "8cee78a0397382019c1c6756245a8e76",
+    "semantic_hash": "8cee78a0397382019c1c6756245a8e76"
+  },
+  "/home/abheek/projects/goPLC/shared/mailbox/mailbox.go": {
+    "mtime": 1786407878.3782349,
+    "ast_hash": "d43e8d538a8573baa860176fb2338670",
+    "semantic_hash": "d43e8d538a8573baa860176fb2338670"
+  },
+  "/home/abheek/projects/goPLC/shared/mailbox/mailbox_test.go": {
+    "mtime": 1786405137.8635736,
+    "ast_hash": "e8ef7e96535097ba481f9633a7ad68f0",
+    "semantic_hash": "e8ef7e96535097ba481f9633a7ad68f0"
+  },
+  "/home/abheek/projects/goPLC/.opencode/package.json": {
+    "mtime": 1786405290.0452218,
+    "ast_hash": "bed2e8d5d447c2573efa03135ef13a2b",
+    "semantic_hash": "bed2e8d5d447c2573efa03135ef13a2b"
+  },
+  "/home/abheek/projects/goPLC/scripts/run-all.sh": {
+    "mtime": 1786405137.8625734,
+    "ast_hash": "86bdaa6da849b6af0849882eeafc71bf",
+    "semantic_hash": "86bdaa6da849b6af0849882eeafc71bf"
+  },
+  "/home/abheek/projects/goPLC/scripts/build_linux.sh": {
+    "mtime": 1786405137.8625734,
+    "ast_hash": "3e194bded8cf8fbf75d039119a37a434",
+    "semantic_hash": "3e194bded8cf8fbf75d039119a37a434"
+  },
+  "/home/abheek/projects/goPLC/scripts/run-ipc.sh": {
+    "mtime": 1786405137.8625734,
+    "ast_hash": "f005ba25d2838e655c9ad1ba54d3dac8",
+    "semantic_hash": "f005ba25d2838e655c9ad1ba54d3dac8"
+  },
+  "/home/abheek/projects/goPLC/scripts/run-server.sh": {
+    "mtime": 1786405137.8625734,
+    "ast_hash": "5d04f5f8fd768592d2187cdc66fd22f9",
+    "semantic_hash": "5d04f5f8fd768592d2187cdc66fd22f9"
+  },
+  "/home/abheek/projects/goPLC/plc-simulator/internal/engine/ipc_status_test.go": {
+    "mtime": 1786405137.6545725,
+    "ast_hash": "6772da92115c79c0ba1f2cc0c9be94ac",
+    "semantic_hash": "6772da92115c79c0ba1f2cc0c9be94ac"
+  },
+  "/home/abheek/projects/goPLC/plc-simulator/internal/engine/engine.go": {
+    "mtime": 1786407869.0561953,
+    "ast_hash": "a604ebb9d15db7ced07d3ee3f1e49c16",
+    "semantic_hash": "a604ebb9d15db7ced07d3ee3f1e49c16"
+  },
+  "/home/abheek/projects/goPLC/plc-simulator/internal/engine/ipc_client.go": {
+    "mtime": 1786407869.0541952,
+    "ast_hash": "c0fe0185748777a3ead4ae8aec6557f9",
+    "semantic_hash": "c0fe0185748777a3ead4ae8aec6557f9"
+  },
+  "/home/abheek/projects/goPLC/plc-simulator/internal/opcua/mailbox.go": {
+    "mtime": 1786407878.3562346,
+    "ast_hash": "3e2117bb895dc15c01b7452ea38118d9",
+    "semantic_hash": "3e2117bb895dc15c01b7452ea38118d9"
+  },
+  "/home/abheek/projects/goPLC/plc-simulator/internal/opcua/server.go": {
+    "mtime": 1786405137.6545725,
+    "ast_hash": "1c3a7d7b7af0a680bc76ba833039319d",
+    "semantic_hash": "1c3a7d7b7af0a680bc76ba833039319d"
+  },
+  "/home/abheek/projects/goPLC/plc-simulator/internal/manager/manager.go": {
+    "mtime": 1786405137.6545725,
+    "ast_hash": "6de083a132c213664edc934070e4c0a8",
+    "semantic_hash": "6de083a132c213664edc934070e4c0a8"
+  },
+  "/home/abheek/projects/goPLC/plc-simulator/internal/cell/robot.go": {
+    "mtime": 1786405137.6535726,
+    "ast_hash": "57390684eae5a0e2fe36d4bd34c64d99",
+    "semantic_hash": "57390684eae5a0e2fe36d4bd34c64d99"
+  },
+  "/home/abheek/projects/goPLC/plc-simulator/internal/cell/sorter.go": {
+    "mtime": 1786405137.6535726,
+    "ast_hash": "bdf5b0a5c979aeb252b1b8e5b28cad08",
+    "semantic_hash": "bdf5b0a5c979aeb252b1b8e5b28cad08"
+  },
+  "/home/abheek/projects/goPLC/plc-simulator/internal/cell/cell.go": {
+    "mtime": 1786405137.6535726,
+    "ast_hash": "081e6541d5056c06867003c089d54ec3",
+    "semantic_hash": "081e6541d5056c06867003c089d54ec3"
+  },
+  "/home/abheek/projects/goPLC/plc-simulator/internal/cell/printer.go": {
+    "mtime": 1786405137.6535726,
+    "ast_hash": "1aef21f162711f08e865f56b1dff71ec",
+    "semantic_hash": "1aef21f162711f08e865f56b1dff71ec"
+  },
+  "/home/abheek/projects/goPLC/plc-simulator/internal/cell/config.go": {
+    "mtime": 1786405137.6535726,
+    "ast_hash": "3b5d0585c69dc18ed1924e90d38e6662",
+    "semantic_hash": "3b5d0585c69dc18ed1924e90d38e6662"
+  },
+  "/home/abheek/projects/goPLC/plc-simulator/internal/cell/scanner.go": {
+    "mtime": 1786405137.6535726,
+    "ast_hash": "eb1be7645ffffa013ec426a3232d860b",
+    "semantic_hash": "eb1be7645ffffa013ec426a3232d860b"
+  },
+  "/home/abheek/projects/goPLC/plc-simulator/internal/cell/conveyor.go": {
+    "mtime": 1786405137.6535726,
+    "ast_hash": "90d208a8e9c8b4d80d7970c40b689dcb",
+    "semantic_hash": "90d208a8e9c8b4d80d7970c40b689dcb"
+  },
+  "/home/abheek/projects/goPLC/plc-simulator/internal/hmi/server.go": {
+    "mtime": 1786405137.6545725,
+    "ast_hash": "7d07799cc11f2b228c61996f6472ce2a",
+    "semantic_hash": "7d07799cc11f2b228c61996f6472ce2a"
+  },
+  "/home/abheek/projects/goPLC/plc-simulator/web/static/js/app.js": {
+    "mtime": 1786405137.6545725,
+    "ast_hash": "e00f4cf47c0817962b32fa1188a89eaa",
+    "semantic_hash": "e00f4cf47c0817962b32fa1188a89eaa"
+  },
+  "/home/abheek/projects/goPLC/DESIGN.md": {
+    "mtime": 1786405137.6505666,
+    "ast_hash": "d6b300cc6d1b8aa579bbd253cea672dc",
+    "semantic_hash": "d6b300cc6d1b8aa579bbd253cea672dc"
+  },
+  "/home/abheek/projects/goPLC/CLAUDE.md": {
+    "mtime": 1786405137.6505666,
+    "ast_hash": "98f345b874d4ffce84959a26ed273c8f",
+    "semantic_hash": "98f345b874d4ffce84959a26ed273c8f"
+  },
+  "/home/abheek/projects/goPLC/README.md": {
+    "mtime": 1786405137.6505666,
+    "ast_hash": "80df872f842ddb732441a90c288743dd",
+    "semantic_hash": "80df872f842ddb732441a90c288743dd"
+  },
+  "/home/abheek/projects/goPLC/TODO.md": {
+    "mtime": 1786405137.6505666,
+    "ast_hash": "93395772bf1a59ccad3921d275aabc57",
+    "semantic_hash": "93395772bf1a59ccad3921d275aabc57"
+  },
+  "/home/abheek/projects/goPLC/OPCUA.md": {
+    "mtime": 1786405137.6505666,
+    "ast_hash": "9b051e2381e24819a7f03c157735dc96",
+    "semantic_hash": "9b051e2381e24819a7f03c157735dc96"
+  },
+  "/home/abheek/projects/goPLC/ipc-server/internal/webui/static/index.html": {
+    "mtime": 1786407116.9110026,
+    "ast_hash": "275c180ff1cf554ffc63eeb56097807c",
+    "semantic_hash": "275c180ff1cf554ffc63eeb56097807c"
+  },
+  "/home/abheek/projects/goPLC/config/plc.yaml": {
+    "mtime": 1786405137.6505725,
+    "ast_hash": "2d114e61a5a2a79591dcdd9840c76c4c",
+    "semantic_hash": "2d114e61a5a2a79591dcdd9840c76c4c"
+  },
+  "/home/abheek/projects/goPLC/config/ipc.yaml": {
+    "mtime": 1786405854.7716274,
+    "ast_hash": "663aac4d9364299509b9f8a54c653fdd",
+    "semantic_hash": "663aac4d9364299509b9f8a54c653fdd"
+  },
+  "/home/abheek/projects/goPLC/plans/batchCompletionPlan.md": {
+    "mtime": 1786405137.6535726,
+    "ast_hash": "f3038d5730c3864a367e70da6a432686",
+    "semantic_hash": "f3038d5730c3864a367e70da6a432686"
+  },
+  "/home/abheek/projects/goPLC/plans/OPC_UA_Implementation_Plan.md": {
+    "mtime": 1786405137.6535726,
+    "ast_hash": "ceeb11f0369fdd13b28f10f2334f5ed5",
+    "semantic_hash": "ceeb11f0369fdd13b28f10f2334f5ed5"
+  },
+  "/home/abheek/projects/goPLC/plans/Execute_Flow_Implementation_Plan.md": {
+    "mtime": 1786405137.6525726,
+    "ast_hash": "b0ec8fa9fa0e3610986e12d35d72e0a5",
+    "semantic_hash": "b0ec8fa9fa0e3610986e12d35d72e0a5"
+  },
+  "/home/abheek/projects/goPLC/plc-simulator/web/static/index.html": {
+    "mtime": 1786405137.6545725,
+    "ast_hash": "8efdb62d5702232367801ebd20e54fc5",
+    "semantic_hash": "8efdb62d5702232367801ebd20e54fc5"
+  },
+  "/home/abheek/projects/goPLC/plc-simulator/web/static/assets/emergency-stop.svg": {
+    "mtime": 1786405137.6545725,
+    "ast_hash": "65023baf63ae589b421f171975e8d863",
+    "semantic_hash": "65023baf63ae589b421f171975e8d863"
+  },
+  "/home/abheek/projects/goPLC/plc-simulator/web/static/assets/reset-system.svg": {
+    "mtime": 1786405137.6545725,
+    "ast_hash": "6eda80d7e58bd2aa145f603864f199ff",
+    "semantic_hash": "6eda80d7e58bd2aa145f603864f199ff"
+  }
+}

@@ -8,9 +8,11 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/abheek/goPLC/ipc-server/internal/audit"
 	"github.com/abheek/goPLC/ipc-server/internal/bridge"
 	"github.com/abheek/goPLC/ipc-server/internal/logx"
 	"github.com/abheek/goPLC/ipc-server/internal/opcuaclient"
+	"github.com/abheek/goPLC/ipc-server/internal/webui"
 	"github.com/abheek/goPLC/shared/config"
 	"github.com/abheek/goPLC/shared/logging"
 )
@@ -37,6 +39,10 @@ func main() {
 	}
 
 	bridge.Configure(cfg)
+	if err := audit.Configure(cfg.Audit); err != nil {
+		log.Fatalf("Failed to initialize audit store: %v", err)
+	}
+	webui.ConfigureAdmin(cfg.Audit.AdminUser, cfg.Audit.AdminPassword)
 	log.Printf("IPC server using remote server: %s", cfg.RemoteServer.URL)
 
 	startLegacyOPCUAServer(cfg)

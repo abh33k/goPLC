@@ -33,6 +33,7 @@ type IPCProvider interface {
 	VerifyLabel(plcID, bc2d string) IPCResult
 	PrintRequest(plcID string, flag int) IPCResult
 	LabelApplied(plcID string) IPCResult
+	AcknowledgeCompletion(plcID string) IPCResult
 }
 
 var ipc IPCProvider = &httpIPC{}
@@ -174,6 +175,10 @@ func (c *httpIPC) LabelApplied(plcID string) IPCResult {
 	return c.call("/ipc/IPCLabelApplied", map[string]interface{}{
 		"PLCID": plcID,
 	})
+}
+
+func (c *httpIPC) AcknowledgeCompletion(plcID string) IPCResult {
+	return c.call("/ipc/IPCAcknowledgeCompletion", map[string]interface{}{"PLCID": plcID})
 }
 
 // --- Engine wrappers (replaced ipc_sim.go) ---

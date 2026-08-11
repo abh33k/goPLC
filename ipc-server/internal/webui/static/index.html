@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>IPC Server</title>
-  <link rel="stylesheet" href="/static/style.css?v=3">
+  <link rel="stylesheet" href="/static/style.css?v=4">
 </head>
 <body>
   <div class="header">
@@ -22,6 +22,7 @@
   <div class="tab-bar" id="tabBar">
     <span class="tab active" data-tab="logs">Logs</span>
     <span class="tab" data-tab="batches">Batches</span>
+    <span class="tab" data-tab="audit">Audit Log</span>
   </div>
   <div class="main">
     <div id="tab-logs" class="tab-content active">
@@ -44,7 +45,23 @@
         </div>
       </div>
     </div>
+    <div id="tab-audit" class="tab-content">
+      <div class="audit-container">
+        <div class="audit-header"><span>Audit Log</span><span id="audit-count"></span></div>
+        <div class="audit-toolbar">
+          <label>From <input type="date" id="audit-from"></label>
+          <label>To <input type="date" id="audit-to"></label>
+          <label>Event <select id="audit-event"><option value="">All events</option><option>LOGIN</option><option>LOGOUT</option><option>PLC_REQUEST</option><option>PLC_RESPONSE</option><option>LOFTWARE_REQUEST</option><option>LOFTWARE_RESPONSE</option><option>M2_ACK_COMPLETION</option></select></label>
+          <label>PLC <select id="audit-plc"><option value="">All PLCs</option><option>M1</option><option>M2</option></select></label>
+          <button id="audit-filter">Filter</button>
+          <button id="audit-export">Export .alog</button>
+          <button id="audit-delete" class="danger-btn" style="display:none">Delete range</button>
+        </div>
+        <div class="audit-table-wrap"><table class="audit-table"><thead><tr><th>Timestamp</th><th>Event</th><th>Direction</th><th>Source</th><th>PLC</th><th>Operator</th><th>Endpoint</th><th>Result</th></tr></thead><tbody id="audit-list"></tbody></table><div id="audit-empty" class="batches-empty">No audit entries</div></div>
+        <button id="audit-more" class="load-more">Load 500 more</button>
+      </div>
+    </div>
   </div>
-  <script src="/static/app.js?v=4"></script>
+  <script src="/static/app.js?v=6"></script>
 </body>
 </html>

@@ -1542,6 +1542,18 @@ func (e *Engine) RunNewOBD() error {
 }
 
 func (e *Engine) AcknowledgeCompletion() error {
+	if e.engineType == EngineTypePLC2 {
+		if !e.ipcAllowed() {
+			return fmt.Errorf("IPC acknowledgement unavailable")
+		}
+		res := e.provider().AcknowledgeCompletion(e.ipcID())
+		if !res.Success {
+			if res.Message == "" {
+				return fmt.Errorf("IPC acknowledgement failed")
+			}
+			return fmt.Errorf("IPC acknowledgement failed: %s", res.Message)
+		}
+	}
 	if err := e.sm.Transition(types.EventAcknowledgeCompletion); err != nil {
 		return err
 	}

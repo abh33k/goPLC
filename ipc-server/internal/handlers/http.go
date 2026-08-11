@@ -98,6 +98,15 @@ func Logout(w http.ResponseWriter, r *http.Request) {
 	writeResult(w, res)
 }
 
+func AcknowledgeCompletion(w http.ResponseWriter, r *http.Request) {
+	payload := readPayload(w, r)
+	if payload == nil {
+		return
+	}
+	res := core.AcknowledgeCompletion(ipccore.Request{PLCID: asString(payload, "PLCID", "plcId", "plc_id", "plcid")})
+	writeResult(w, res)
+}
+
 func SelectOBD(w http.ResponseWriter, r *http.Request) {
 	payload := readPayload(w, r)
 	if payload == nil {

@@ -28,3 +28,7 @@ printers:
 
 labels:
   root: "LabelDL"
+
+audit:
+  database: "data/ipc-audit.db"
+  timezone: "Asia/Singapore"

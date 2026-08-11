@@ -35,6 +35,14 @@ type LabelConfig struct {
 	Root string `yaml:"root"`
 }
 
+type AuditConfig struct {
+	Database       string   `yaml:"database"`
+	Timezone       string   `yaml:"timezone"`
+	AdminUser      string   `yaml:"adminUser"`
+	AdminPassword  string   `yaml:"adminPassword"`
+	Administrators []string `yaml:"administrators"`
+}
+
 // PLCServerConfig represents the PLC simulator server configuration
 type PLCServerConfig struct {
 	ID         string `yaml:"id"`
@@ -70,6 +78,7 @@ type IPCConfig struct {
 	RemoteServer RemoteServerConfig `yaml:"remoteServer"`
 	Printers     PrinterConfig      `yaml:"printers"`
 	Labels       LabelConfig        `yaml:"labels"`
+	Audit        AuditConfig        `yaml:"audit"`
 }
 
 // PLCSimIPCConfig tells the PLC simulator where to reach the IPC server.

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/abheek/goPLC/ipc-server/internal/audit"
 	"github.com/abheek/goPLC/ipc-server/internal/bridge"
 )
 
@@ -24,6 +25,7 @@ const (
 
 type dashboardSession struct {
 	Operator  string
+	Admin     bool
 	CSRFToken string
 	ExpiresAt time.Time
 }
@@ -34,6 +36,18 @@ type dashboardAuth struct {
 }
 
 var dashboardSessions = newDashboardAuth()
+
+var adminUser = "admin"
+var adminPassword = "password"
+
+func ConfigureAdmin(user, password string) {
+	if user != "" {
+		adminUser = user
+	}
+	if password != "" {
+		adminPassword = password
+	}
+}
 
 func newDashboardAuth() *dashboardAuth {
 	return &dashboardAuth{sessions: make(map[string]dashboardSession)}
@@ -61,21 +75,28 @@ func DashboardLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	remoteUser := payload.User
-	if !strings.HasSuffix(remoteUser, "@its.jnj.com") {
-		remoteUser += "@its.jnj.com"
-	}
-	remoteBody, _ := json.Marshal(map[string]string{"USER": remoteUser, "PSWD": payload.Password})
-	responseBody, remoteStatus, err := bridge.Forward("JnJLogin", remoteBody)
-	if err != nil {
-		writeAuthJSON(w, http.StatusBadGateway, map[string]interface{}{"success": false, "message": "failed to reach Loftware"})
-		return
-	}
-
+	localAdmin := subtle.ConstantTimeCompare([]byte(payload.User), []byte(adminUser)) == 1 && subtle.ConstantTimeCompare([]byte(payload.Password), []byte(adminPassword)) == 1
 	var response map[string]interface{}
-	if err := json.Unmarshal(responseBody, &response); err != nil {
-		writeAuthJSON(w, http.StatusBadGateway, map[string]interface{}{"success": false, "message": "invalid Loftware response"})
-		return
+	var remoteStatus int
+	if localAdmin {
+		response = map[string]interface{}{"success": true}
+	} else {
+		remoteUser := payload.User
+		if !strings.HasSuffix(remoteUser, "@its.jnj.com") {
+			remoteUser += "@its.jnj.com"
+		}
+		remoteBody, _ := json.Marshal(map[string]string{"USER": remoteUser, "PSWD": payload.Password})
+		responseBody, status, err := bridge.Forward("JnJLogin", remoteBody)
+		remoteStatus = status
+		if err != nil {
+			writeAuthJSON(w, http.StatusBadGateway, map[string]interface{}{"success": false, "message": "failed to reach Loftware"})
+			return
+		}
+
+		if err := json.Unmarshal(responseBody, &response); err != nil {
+			writeAuthJSON(w, http.StatusBadGateway, map[string]interface{}{"success": false, "message": "invalid Loftware response"})
+			return
+		}
 	}
 	success, _ := response["success"].(bool)
 	if !success {
@@ -105,6 +126,7 @@ func DashboardLogin(w http.ResponseWriter, r *http.Request) {
 	dashboardSessions.mu.Lock()
 	dashboardSessions.sessions[token] = dashboardSession{
 		Operator:  strings.ToUpper(strings.TrimSuffix(payload.User, "@its.jnj.com")),
+		Admin:     localAdmin,
 		CSRFToken: csrfToken,
 		ExpiresAt: expiresAt,
 	}
@@ -121,6 +143,7 @@ func DashboardLogin(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteLaxMode,
 	})
 	writeAuthJSON(w, http.StatusOK, map[string]interface{}{"success": true, "message": "login successful"})
+	audit.Record(audit.Input{EventType: "LOGIN", Direction: "INTERNAL", Source: "DASHBOARD", Operator: payload.User, Endpoint: "/api/auth/login", Success: true, Details: "Dashboard login successful"})
 }
 
 func DashboardMe(w http.ResponseWriter, r *http.Request) {
@@ -138,6 +161,7 @@ func DashboardMe(w http.ResponseWriter, r *http.Request) {
 		"success":    true,
 		"operator":   sess.Operator,
 		"csrf_token": sess.CSRFToken,
+		"admin":      sess.Admin,
 	})
 }
 
@@ -150,6 +174,7 @@ func DashboardLogout(w http.ResponseWriter, r *http.Request) {
 	if !dashboardSessions.requireMutation(w, r) {
 		return
 	}
+	sess, _ := dashboardSessions.session(r)
 	if cookie, err := r.Cookie(dashboardCookie); err == nil {
 		dashboardSessions.mu.Lock()
 		delete(dashboardSessions.sessions, cookie.Value)
@@ -166,6 +191,7 @@ func DashboardLogout(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteLaxMode,
 	})
 	writeAuthJSON(w, http.StatusOK, map[string]interface{}{"success": true, "message": "logged out"})
+	audit.Record(audit.Input{EventType: "LOGOUT", Direction: "INTERNAL", Source: "DASHBOARD", Operator: sess.Operator, Endpoint: "/api/auth/logout", Success: true, Details: "Dashboard logout"})
 }
 
 // RequireAuth protects dashboard data endpoints while leaving the dashboard
@@ -184,6 +210,20 @@ func RequireAuth(next http.Handler) http.Handler {
 func RequireMutation(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !dashboardSessions.requireMutation(w, r) {
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func RequireAdmin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !dashboardSessions.requireMutation(w, r) {
+			return
+		}
+		sess, _ := dashboardSessions.session(r)
+		if !sess.Admin {
+			writeAuthJSON(w, http.StatusForbidden, map[string]interface{}{"success": false, "message": "administrator access required"})
 			return
 		}
 		next.ServeHTTP(w, r)

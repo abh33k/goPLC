@@ -121,7 +121,7 @@ func TestDashboardFrontendUsesServerSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(index), "/static/app.js?v=4") {
+	if !strings.Contains(string(index), "/static/app.js?v=5") {
 		t.Fatal("dashboard app cache version was not bumped")
 	}
 }

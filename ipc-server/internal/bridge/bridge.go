@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/abheek/goPLC/ipc-server/internal/audit"
 	"github.com/abheek/goPLC/shared/config"
 )
 
@@ -46,6 +47,8 @@ func Forward(endpoint string, body []byte) ([]byte, int, error) {
 
 	log.Printf("BRIDGE -> POST %s", targetURL)
 	log.Printf("BRIDGE payload: %s", MaskSensitive(body))
+	correlation := fmt.Sprintf("loftware-%d", time.Now().UnixNano())
+	audit.Record(audit.Input{EventType: "LOFTWARE_REQUEST", Direction: "OUTBOUND", Source: "IPC", Endpoint: endpoint, CorrelationID: correlation, RequestData: body, Details: "Request sent to Loftware"})
 
 	req, err := http.NewRequest("POST", targetURL, bytes.NewReader(body))
 	if err != nil {
@@ -62,6 +65,7 @@ func Forward(endpoint string, body []byte) ([]byte, int, error) {
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
+		audit.Record(audit.Input{EventType: "LOFTWARE_RESPONSE", Direction: "INBOUND", Source: "LOFTWARE", Endpoint: endpoint, CorrelationID: correlation, HTTPStatus: 0, Success: false, Details: err.Error()})
 		return nil, 0, fmt.Errorf("remote call: %w", err)
 	}
 	defer resp.Body.Close()
@@ -72,6 +76,14 @@ func Forward(endpoint string, body []byte) ([]byte, int, error) {
 	}
 
 	log.Printf("BRIDGE <- %d %s", resp.StatusCode, string(respBody))
+	success := resp.StatusCode >= 200 && resp.StatusCode < 300
+	var response map[string]interface{}
+	if json.Unmarshal(respBody, &response) == nil {
+		if value, ok := response["success"].(bool); ok {
+			success = value
+		}
+	}
+	audit.Record(audit.Input{EventType: "LOFTWARE_RESPONSE", Direction: "INBOUND", Source: "LOFTWARE", Endpoint: endpoint, CorrelationID: correlation, ResponseData: respBody, HTTPStatus: resp.StatusCode, Success: success, Details: "Response received from Loftware"})
 
 	return respBody, resp.StatusCode, nil
 }

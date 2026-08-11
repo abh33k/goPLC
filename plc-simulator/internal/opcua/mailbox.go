@@ -109,17 +109,18 @@ func (m *MailboxIPC) roundTrip(srv *Server, code uint16, args map[string]interfa
 // opcodeName maps a Req_Code to its human-readable operation name.
 func opcodeName(code uint16) string {
 	names := map[uint16]string{
-		mailbox.OpLogin:         "Login",
-		mailbox.OpLogout:        "Logout",
-		mailbox.OpSelectOBD:     "SelectOBD",
-		mailbox.OpPrintSample:   "PrintSample",
-		mailbox.OpConfirmSample: "ConfirmSample",
-		mailbox.OpClearLine:     "ClearLine",
-		mailbox.OpPreparePrint:  "PreparePrint",
-		mailbox.OpPrintRequest:  "PrintRequest",
-		mailbox.OpLabelApplied:  "LabelApplied",
-		mailbox.OpVerifyLabel:   "VerifyLabel",
-		mailbox.OpCompleteBatch: "CompleteBatch",
+		mailbox.OpLogin:                 "Login",
+		mailbox.OpLogout:                "Logout",
+		mailbox.OpSelectOBD:             "SelectOBD",
+		mailbox.OpPrintSample:           "PrintSample",
+		mailbox.OpConfirmSample:         "ConfirmSample",
+		mailbox.OpClearLine:             "ClearLine",
+		mailbox.OpPreparePrint:          "PreparePrint",
+		mailbox.OpPrintRequest:          "PrintRequest",
+		mailbox.OpLabelApplied:          "LabelApplied",
+		mailbox.OpVerifyLabel:           "VerifyLabel",
+		mailbox.OpCompleteBatch:         "CompleteBatch",
+		mailbox.OpAcknowledgeCompletion: "AcknowledgeCompletion",
 	}
 	if n, ok := names[code]; ok {
 		return n
@@ -269,6 +270,14 @@ func (m *MailboxIPC) LabelApplied(plcID string) engine.IPCResult {
 		return engine.IPCResult{Success: false, Message: err.Error()}
 	}
 	return m.roundTrip(srv, mailbox.OpLabelApplied, nil)
+}
+
+func (m *MailboxIPC) AcknowledgeCompletion(plcID string) engine.IPCResult {
+	srv, err := m.serverFor(plcID)
+	if err != nil {
+		return engine.IPCResult{Success: false, Message: err.Error()}
+	}
+	return m.roundTrip(srv, mailbox.OpAcknowledgeCompletion, nil)
 }
 
 // --- typed value helpers (mailbox nodes hold typed Go values) ---

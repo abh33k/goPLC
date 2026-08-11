@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
+	"github.com/abheek/goPLC/ipc-server/internal/audit"
 	"github.com/abheek/goPLC/ipc-server/internal/ipccore"
 	"github.com/abheek/goPLC/ipc-server/internal/logx"
 	"github.com/abheek/goPLC/ipc-server/internal/session"
@@ -43,6 +45,16 @@ func (c *connection) buildRequest(code uint16, vals map[string]interface{}) ipcc
 
 // dispatch executes the command against the shared IPC core.
 func (c *connection) dispatch(req ipccore.Request, code uint16) ipccore.Result {
+	endpoint := mailboxEndpoint(code)
+	eventType := "PLC_REQUEST"
+	correlation := fmt.Sprintf("mailbox-%s-%d", c.plcID, time.Now().UnixNano())
+	audit.Record(audit.Input{EventType: eventType, Direction: "INBOUND", Source: "PLC", PLCID: c.plcID, Operator: req.User, Endpoint: endpoint, CorrelationID: correlation, RequestData: req, Details: "OPC-UA mailbox request received"})
+	res := c.dispatchCore(req, code)
+	audit.Record(audit.Input{EventType: "PLC_RESPONSE", Direction: "OUTBOUND", Source: "IPC", PLCID: c.plcID, Endpoint: endpoint, CorrelationID: correlation, ResponseData: res, HTTPStatus: res.HTTPStatus, Success: res.Success, Details: "OPC-UA mailbox response sent"})
+	return res
+}
+
+func (c *connection) dispatchCore(req ipccore.Request, code uint16) ipccore.Result {
 	switch code {
 	case mailbox.OpLogin:
 		return c.core.Login(req)
@@ -66,6 +78,8 @@ func (c *connection) dispatch(req ipccore.Request, code uint16) ipccore.Result {
 		return c.core.VerifyLabel(req)
 	case mailbox.OpCompleteBatch:
 		return c.core.CompleteBatch(req)
+	case mailbox.OpAcknowledgeCompletion:
+		return c.core.AcknowledgeCompletion(req)
 	default:
 		return ipccore.Result{
 			Success:    false,
@@ -73,6 +87,14 @@ func (c *connection) dispatch(req ipccore.Request, code uint16) ipccore.Result {
 			HTTPStatus: http.StatusNotFound,
 		}
 	}
+}
+
+func mailboxEndpoint(code uint16) string {
+	names := map[uint16]string{mailbox.OpLogin: "IPCLogin", mailbox.OpLogout: "IPCLogout", mailbox.OpAcknowledgeCompletion: "IPCAcknowledgeCompletion", mailbox.OpSelectOBD: "IPCSelectOBD", mailbox.OpPrintSample: "IPCPrintSample", mailbox.OpConfirmSample: "IPCConfirmSample", mailbox.OpClearLine: "IPCClearLine", mailbox.OpPreparePrint: "IPCPreparePrint", mailbox.OpPrintRequest: "IPCPrintRequest", mailbox.OpLabelApplied: "IPCLabelApplied", mailbox.OpVerifyLabel: "IPCVerifyLabel", mailbox.OpCompleteBatch: "IPCCompleteBatch"}
+	if name, ok := names[code]; ok {
+		return name
+	}
+	return fmt.Sprintf("opcode-%d", code)
 }
 
 // respCode maps an ipccore.Result onto the mailbox error-code contract.

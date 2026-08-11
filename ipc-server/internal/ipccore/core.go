@@ -142,6 +142,19 @@ func (c *Core) Logout(req Request) Result {
 	return resultOK("logged out", nil)
 }
 
+// AcknowledgeCompletion records the M2 operator acknowledgement handshake.
+// The PLC simulator owns the state transition; IPC only validates the session
+// and acknowledges receipt so the event can be audited.
+func (c *Core) AcknowledgeCompletion(req Request) Result {
+	if req.PLCID != "plc.M2" {
+		return resultFail(http.StatusForbidden, "only M2 may acknowledge completion")
+	}
+	if _, res := requireSession(req.PLCID); !res.Success {
+		return res
+	}
+	return resultOK("M2 completion acknowledgement accepted", nil)
+}
+
 func (c *Core) SelectOBD(req Request) Result {
 	sess, res := requireSession(req.PLCID)
 	if !res.Success {

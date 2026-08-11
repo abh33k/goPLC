@@ -92,17 +92,18 @@ const (
 
 // Command codes (Req_Code).
 const (
-	OpLogin         uint16 = 1
-	OpLogout        uint16 = 2
-	OpSelectOBD     uint16 = 3
-	OpPrintSample   uint16 = 4
-	OpConfirmSample uint16 = 5
-	OpClearLine     uint16 = 6
-	OpPreparePrint  uint16 = 7
-	OpPrintRequest  uint16 = 8
-	OpLabelApplied  uint16 = 9
-	OpVerifyLabel   uint16 = 10
-	OpCompleteBatch uint16 = 11
+	OpLogin                 uint16 = 1
+	OpLogout                uint16 = 2
+	OpSelectOBD             uint16 = 3
+	OpPrintSample           uint16 = 4
+	OpConfirmSample         uint16 = 5
+	OpClearLine             uint16 = 6
+	OpPreparePrint          uint16 = 7
+	OpPrintRequest          uint16 = 8
+	OpLabelApplied          uint16 = 9
+	OpVerifyLabel           uint16 = 10
+	OpCompleteBatch         uint16 = 11
+	OpAcknowledgeCompletion uint16 = 12
 )
 
 // Error codes (Resp_Code).
