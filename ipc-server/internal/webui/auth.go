@@ -25,7 +25,6 @@ const (
 
 type dashboardSession struct {
 	Operator  string
-	Admin     bool
 	CSRFToken string
 	ExpiresAt time.Time
 }
@@ -126,7 +125,6 @@ func DashboardLogin(w http.ResponseWriter, r *http.Request) {
 	dashboardSessions.mu.Lock()
 	dashboardSessions.sessions[token] = dashboardSession{
 		Operator:  strings.ToUpper(strings.TrimSuffix(payload.User, "@its.jnj.com")),
-		Admin:     localAdmin,
 		CSRFToken: csrfToken,
 		ExpiresAt: expiresAt,
 	}
@@ -143,7 +141,7 @@ func DashboardLogin(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteLaxMode,
 	})
 	writeAuthJSON(w, http.StatusOK, map[string]interface{}{"success": true, "message": "login successful"})
-	audit.Record(audit.Input{EventType: "LOGIN", Direction: "INTERNAL", Source: "DASHBOARD", Operator: payload.User, Endpoint: "/api/auth/login", Success: true, Details: "Dashboard login successful"})
+	audit.Record(audit.Input{EventType: "LOGIN", Source: "DASHBOARD", Target: "IPC", Operator: payload.User, Endpoint: "/api/auth/login", Success: true, Details: "Dashboard login successful"})
 }
 
 func DashboardMe(w http.ResponseWriter, r *http.Request) {
@@ -161,7 +159,6 @@ func DashboardMe(w http.ResponseWriter, r *http.Request) {
 		"success":    true,
 		"operator":   sess.Operator,
 		"csrf_token": sess.CSRFToken,
-		"admin":      sess.Admin,
 	})
 }
 
@@ -191,7 +188,7 @@ func DashboardLogout(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteLaxMode,
 	})
 	writeAuthJSON(w, http.StatusOK, map[string]interface{}{"success": true, "message": "logged out"})
-	audit.Record(audit.Input{EventType: "LOGOUT", Direction: "INTERNAL", Source: "DASHBOARD", Operator: sess.Operator, Endpoint: "/api/auth/logout", Success: true, Details: "Dashboard logout"})
+	audit.Record(audit.Input{EventType: "LOGOUT", Source: "DASHBOARD", Target: "IPC", Operator: sess.Operator, Endpoint: "/api/auth/logout", Success: true, Details: "Dashboard logout"})
 }
 
 // RequireAuth protects dashboard data endpoints while leaving the dashboard
@@ -210,20 +207,6 @@ func RequireAuth(next http.Handler) http.Handler {
 func RequireMutation(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !dashboardSessions.requireMutation(w, r) {
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
-func RequireAdmin(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !dashboardSessions.requireMutation(w, r) {
-			return
-		}
-		sess, _ := dashboardSessions.session(r)
-		if !sess.Admin {
-			writeAuthJSON(w, http.StatusForbidden, map[string]interface{}{"success": false, "message": "administrator access required"})
 			return
 		}
 		next.ServeHTTP(w, r)

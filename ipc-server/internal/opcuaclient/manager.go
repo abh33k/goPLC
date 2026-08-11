@@ -114,3 +114,27 @@ func (m *Manager) ConnectionCount() int {
 	defer m.mu.RUnlock()
 	return len(m.conns)
 }
+
+// PLCStatus describes one configured PLC's dashboard-facing connectivity.
+type PLCStatus struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Endpoint  string `json:"endpoint"`
+	Connected bool   `json:"connected"`
+}
+
+// Status returns the connectivity snapshot for every configured PLC, ordered by
+// configuration. A PLC with no active connection reports Connected=false.
+func (m *Manager) Status() []PLCStatus {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]PLCStatus, 0, len(m.cfg.PLCs))
+	for _, plc := range m.cfg.PLCs {
+		status := PLCStatus{ID: plc.ID, Name: plc.Name, Endpoint: plc.Endpoint}
+		if conn, ok := m.conns[plc.ID]; ok {
+			status.Connected = conn.client() != nil
+		}
+		out = append(out, status)
+	}
+	return out
+}

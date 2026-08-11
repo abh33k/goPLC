@@ -48,9 +48,9 @@ func (c *connection) dispatch(req ipccore.Request, code uint16) ipccore.Result {
 	endpoint := mailboxEndpoint(code)
 	eventType := "PLC_REQUEST"
 	correlation := fmt.Sprintf("mailbox-%s-%d", c.plcID, time.Now().UnixNano())
-	audit.Record(audit.Input{EventType: eventType, Direction: "INBOUND", Source: "PLC", PLCID: c.plcID, Operator: req.User, Endpoint: endpoint, CorrelationID: correlation, RequestData: req, Details: "OPC-UA mailbox request received"})
+	audit.Record(audit.Input{EventType: eventType, Source: audit.PLC(c.plcID), Target: "IPC", Operator: req.User, Endpoint: endpoint, CorrelationID: correlation, Data: req, Details: "OPC-UA mailbox request received"})
 	res := c.dispatchCore(req, code)
-	audit.Record(audit.Input{EventType: "PLC_RESPONSE", Direction: "OUTBOUND", Source: "IPC", PLCID: c.plcID, Endpoint: endpoint, CorrelationID: correlation, ResponseData: res, HTTPStatus: res.HTTPStatus, Success: res.Success, Details: "OPC-UA mailbox response sent"})
+	audit.Record(audit.Input{EventType: "PLC_RESPONSE", Source: "IPC", Target: audit.PLC(c.plcID), Endpoint: endpoint, CorrelationID: correlation, Data: res, HTTPStatus: res.HTTPStatus, Success: res.Success, Details: "OPC-UA mailbox response sent"})
 	return res
 }
 

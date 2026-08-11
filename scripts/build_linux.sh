@@ -30,10 +30,10 @@ cp plc-simulator/web/static/preset.ini "$OUT/plc-simulator/web/static/"
 cp plc-simulator/web/static/js/app.js "$OUT/plc-simulator/web/static/js/"
 cp plc-simulator/web/static/assets/*.svg "$OUT/plc-simulator/web/static/assets/"
 
-cp python/test_opcua.py "$OUT/"
-cat > "$OUT/requirements.txt" << 'REQ'
-asyncua>=1.1
-REQ
+#cp python/test_opcua.py "$OUT/"
+#cat > "$OUT/requirements.txt" << 'REQ'
+#asyncua>=1.1
+#REQ
 
 cp -r /home/abheek/projects/goLMS/label_templates/. "$OUT/label_templates/"
 

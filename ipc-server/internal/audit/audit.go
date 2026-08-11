@@ -3,6 +3,7 @@ package audit
 import (
 	"fmt"
 	"io"
+	"strings"
 	"sync/atomic"
 
 	"github.com/abheek/goPLC/shared/config"
@@ -30,23 +31,32 @@ func Record(in Input) {
 	}
 }
 
-func Export(w io.Writer, beforeID int64, from, to, eventType, plcID string) error {
+// PLC returns the audit source/target label for a PLC identifier, e.g.
+// "plc.M1" -> "PLC M1".
+func PLC(plcID string) string {
+	if plcID == "" {
+		return "PLC"
+	}
+	if short, ok := strings.CutPrefix(plcID, "plc."); ok {
+		plcID = short
+	}
+	return "PLC " + plcID
+}
+
+func Export(w io.Writer, beforeID int64, from, to, eventType, target string) error {
 	store := current.Load()
 	if store == nil {
 		return fmt.Errorf("audit store is not configured")
 	}
 	for {
-		entries, more, err := store.List(beforeID, 500, from, to, eventType, plcID)
+		entries, more, err := store.List(beforeID, 500, from, to, eventType, target)
 		if err != nil {
 			return err
 		}
 		for _, e := range entries {
-			fmt.Fprintf(w, "%s | %s | %s | %s | PLC=%s | OPERATOR=%s | ENDPOINT=%s | SUCCESS=%t | CORRELATION=%s\n", e.Timestamp, e.EventType, e.Source, e.Direction, e.PLCID, e.Operator, e.Endpoint, e.Success, e.CorrelationID)
-			if e.RequestData != "" {
-				fmt.Fprintf(w, "  request=%s\n", e.RequestData)
-			}
-			if e.ResponseData != "" {
-				fmt.Fprintf(w, "  response=%s\n", e.ResponseData)
+			fmt.Fprintf(w, "%s | %s | %s -> %s | OPERATOR=%s | ENDPOINT=%s | SUCCESS=%t | CORRELATION=%s\n", e.Timestamp, e.EventType, e.Source, e.Target, e.Operator, e.Endpoint, e.Success, e.CorrelationID)
+			if e.Data != "" {
+				fmt.Fprintf(w, "  data=%s\n", e.Data)
 			}
 			if e.Details != "" {
 				fmt.Fprintf(w, "  details=%s\n", e.Details)

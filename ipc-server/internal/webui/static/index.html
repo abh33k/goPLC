@@ -4,34 +4,49 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>IPC Server</title>
-  <link rel="stylesheet" href="/static/style.css?v=4">
+  <link rel="stylesheet" href="/static/style.css?v=5">
 </head>
 <body>
   <div class="header">
     <h1>IPC Server</h1>
     <span>Port 8082</span>
   </div>
-  <div class="login-bar" id="loginBar">
-    <label>Username</label>
-    <input type="text" id="loginUser" placeholder="abheek" style="width:160px">
-    <label>Password</label>
-    <input type="password" id="loginPass" placeholder="••••••" style="width:160px">
-    <button id="loginBtn">Login</button>
-    <span class="login-error" id="loginError"></span>
-  </div>
   <div class="tab-bar" id="tabBar">
-    <span class="tab active" data-tab="logs">Logs</span>
-    <span class="tab" data-tab="batches">Batches</span>
-    <span class="tab" data-tab="audit">Audit Log</span>
+    <span class="tab active" data-tab="landing">Landing Page</span>
+    <span class="tab" data-tab="batches" style="display:none">Batch Management</span>
+    <span class="tab" data-tab="audit" style="display:none">Audit Log</span>
   </div>
   <div class="main">
-    <div id="tab-logs" class="tab-content active">
-      <div class="logs-container">
-        <div class="logs-header">
-          <span>Application Logs</span>
-          <span id="log-count"></span>
+    <div id="tab-landing" class="tab-content active">
+      <div class="landing-container">
+        <div class="status-panel">
+          <div class="panel-head"><span>System Status</span></div>
+          <div class="panel-body">
+            <div class="status-item" id="status-server">
+              <span class="status-dot" data-state="off"></span>
+              <div class="status-text"><strong>Server Status</strong><span class="status-value">...</span></div>
+            </div>
+            <div class="status-item" id="status-m1">
+              <span class="status-dot" data-state="off"></span>
+              <div class="status-text"><strong>PLC M1</strong><span class="status-value">...</span></div>
+            </div>
+            <div class="status-item" id="status-m2">
+              <span class="status-dot" data-state="off"></span>
+              <div class="status-text"><strong>PLC M2</strong><span class="status-value">...</span></div>
+            </div>
+          </div>
         </div>
-        <div id="logs"></div>
+        <div class="login-panel">
+          <div class="panel-head"><span>Login</span></div>
+          <div class="login-body" id="loginBar">
+            <label>Username</label>
+            <input type="text" id="loginUser" placeholder="abheek">
+            <label>Password</label>
+            <input type="password" id="loginPass" placeholder="••••••">
+            <button id="loginBtn">Login</button>
+            <span class="login-error" id="loginError"></span>
+          </div>
+        </div>
       </div>
     </div>
     <div id="tab-batches" class="tab-content">
@@ -52,16 +67,15 @@
           <label>From <input type="date" id="audit-from"></label>
           <label>To <input type="date" id="audit-to"></label>
           <label>Event <select id="audit-event"><option value="">All events</option><option>LOGIN</option><option>LOGOUT</option><option>PLC_REQUEST</option><option>PLC_RESPONSE</option><option>LOFTWARE_REQUEST</option><option>LOFTWARE_RESPONSE</option><option>M2_ACK_COMPLETION</option></select></label>
-          <label>PLC <select id="audit-plc"><option value="">All PLCs</option><option>M1</option><option>M2</option></select></label>
+          <label>Target <select id="audit-target"><option value="">All targets</option><option>PLC M1</option><option>PLC M2</option><option>IPC</option><option>LOFTWARE</option></select></label>
           <button id="audit-filter">Filter</button>
-          <button id="audit-export">Export .alog</button>
-          <button id="audit-delete" class="danger-btn" style="display:none">Delete range</button>
+          <button id="audit-export" class="btn-success">Export .alog</button>
         </div>
-        <div class="audit-table-wrap"><table class="audit-table"><thead><tr><th>Timestamp</th><th>Event</th><th>Direction</th><th>Source</th><th>PLC</th><th>Operator</th><th>Endpoint</th><th>Result</th></tr></thead><tbody id="audit-list"></tbody></table><div id="audit-empty" class="batches-empty">No audit entries</div></div>
+        <div class="audit-table-wrap"><table class="audit-table"><thead><tr><th>ID</th><th>Timestamp</th><th>Event</th><th>Source</th><th>Target</th><th>Operator</th><th>Endpoint</th><th>Data</th><th>HTTP</th><th>Success</th><th>Details</th></tr></thead><tbody id="audit-list"></tbody></table><div id="audit-empty" class="batches-empty">No audit entries</div></div>
         <button id="audit-more" class="load-more">Load 500 more</button>
       </div>
     </div>
   </div>
-  <script src="/static/app.js?v=6"></script>
+  <script src="/static/app.js?v=8"></script>
 </body>
 </html>

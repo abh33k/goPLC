@@ -293,10 +293,12 @@ func (s *Server) executeCommand() {
 	var res ipccore.Result
 	correlation := fmt.Sprintf("opcua-%d", time.Now().UnixNano())
 	eventType := "PLC_REQUEST"
+	source := audit.PLC(asString(args, "plcid", "plcID", "plc_id"))
 	if strings.EqualFold(cmdType, "completebatch") {
 		eventType = "M2_ACK_COMPLETION"
+		source = "PLC M2"
 	}
-	audit.Record(audit.Input{EventType: eventType, Direction: "INBOUND", Source: "PLC", Endpoint: cmdType, CorrelationID: correlation, RequestData: args, Details: "OPC-UA IPC request received"})
+	audit.Record(audit.Input{EventType: eventType, Source: source, Target: "IPC", Endpoint: cmdType, CorrelationID: correlation, Data: args, Details: "OPC-UA IPC request received"})
 
 	switch strings.ToLower(cmdType) {
 	case "login":
@@ -326,7 +328,7 @@ func (s *Server) executeCommand() {
 	}
 
 	s.setResp(reqID, success, message)
-	audit.Record(audit.Input{EventType: "PLC_RESPONSE", Direction: "OUTBOUND", Source: "IPC", PLCID: sessionKey, Operator: operatorForPLC(sessionKey), Endpoint: cmdType, CorrelationID: correlation, ResponseData: map[string]interface{}{"success": success, "message": message}, Success: success, Details: "OPC-UA IPC response sent"})
+	audit.Record(audit.Input{EventType: "PLC_RESPONSE", Source: "IPC", Target: audit.PLC(sessionKey), Operator: operatorForPLC(sessionKey), Endpoint: cmdType, CorrelationID: correlation, Data: map[string]interface{}{"success": success, "message": message}, Success: success, Details: "OPC-UA IPC response sent"})
 	s.syncState(sessionKey, req, res)
 }
 

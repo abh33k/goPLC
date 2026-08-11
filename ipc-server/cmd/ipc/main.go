@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 
 	"github.com/abheek/goPLC/ipc-server/internal/audit"
 	"github.com/abheek/goPLC/ipc-server/internal/bridge"
+	"github.com/abheek/goPLC/ipc-server/internal/handlers"
 	"github.com/abheek/goPLC/ipc-server/internal/logx"
 	"github.com/abheek/goPLC/ipc-server/internal/opcuaclient"
 	"github.com/abheek/goPLC/ipc-server/internal/webui"
@@ -50,6 +52,8 @@ func main() {
 	oc := opcuaclient.NewManager(cfg)
 	oc.Start()
 	defer oc.Stop()
+	handlers.SetPLCStatusProvider(oc)
+	handlers.SetDashboardRefresh(cfg.Dashboard.BatchRefreshSec)
 
 	serverPort := cfg.Port
 	if *portOverride != 0 {
@@ -59,6 +63,11 @@ func main() {
 		serverPort = 8082
 	}
 	addr := fmt.Sprintf(":%d", serverPort)
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		log.Fatalf("IPC server listen on %s: %v", addr, err)
+	}
 	log.Printf("IPC server starting on %s", addr)
-	log.Fatal(http.ListenAndServe(addr, newMux()))
+	handlers.SetServerState("running")
+	log.Fatal(http.Serve(ln, newMux()))
 }

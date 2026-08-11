@@ -26,16 +26,29 @@ body { font-family: var(--font); background: var(--canvas); color: var(--ink); d
 .header h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.44px; color: var(--ink); }
 .header h1::before { content: '\25CF'; color: var(--primary); font-size: 13px; vertical-align: 2px; margin-right: 10px; }
 .header span { color: var(--muted); font-size: 12px; }
-.login-bar { background: var(--surface-soft); padding: 10px 24px; border-bottom: 1px solid var(--hairline-soft); display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.login-bar label { color: var(--muted); font-size: 12px; font-weight: 500; }
-.login-bar input { background: var(--canvas); border: 1px solid var(--hairline); color: var(--ink); padding: 8px 12px; font-family: var(--font); font-size: 13px; border-radius: 8px; outline: none; transition: border-color 0.2s; }
-.login-bar input:focus { border-color: var(--ink); }
-.login-bar button { background: var(--primary); border: none; color: var(--canvas); padding: 8px 16px; font-family: var(--font); font-size: 13px; font-weight: 500; border-radius: 8px; cursor: pointer; transition: background 0.2s; }
-.login-bar button:hover { background: var(--primary-active); }
-.login-bar .login-error { color: var(--error); font-size: 12px; }
-.login-bar .logged-in { color: var(--success); font-size: 13px; }
-.login-bar .logout-btn { background: var(--canvas); border: 1px solid var(--hairline); color: var(--muted); padding: 8px 12px; font-family: var(--font); font-size: 12px; border-radius: 8px; cursor: pointer; }
-.login-bar .logout-btn:hover { border-color: var(--ink); color: var(--ink); }
+.landing-container { flex: 1; display: flex; gap: 16px; margin: 24px; min-height: 0; align-items: stretch; }
+.status-panel, .login-panel { background: var(--canvas); border: 1px solid var(--hairline-soft); border-radius: 14px; box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden; }
+.status-panel { flex: 1; }
+.login-panel { width: 340px; flex-shrink: 0; }
+.panel-head { padding: 12px 20px; background: var(--surface-soft); border-bottom: 1px solid var(--hairline-soft); font-size: 13px; font-weight: 500; color: var(--muted); flex-shrink: 0; }
+.panel-body { padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+.status-item { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 1px solid var(--hairline-soft); border-radius: 10px; }
+.status-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.status-dot[data-state="on"] { background: var(--success); box-shadow: 0 0 0 3px var(--success-bg); }
+.status-dot[data-state="off"] { background: var(--muted-soft); box-shadow: 0 0 0 3px var(--surface-strong); }
+.status-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.status-text strong { font-size: 14px; font-weight: 600; color: var(--ink); }
+.status-value { font-size: 12px; color: var(--muted); }
+.login-body { padding: 20px; display: flex; flex-direction: column; gap: 8px; }
+.login-body label { color: var(--muted); font-size: 12px; font-weight: 500; }
+.login-body input { background: var(--canvas); border: 1px solid var(--hairline); color: var(--ink); padding: 10px 12px; font-family: var(--font); font-size: 13px; border-radius: 8px; outline: none; transition: border-color 0.2s; }
+.login-body input:focus { border-color: var(--ink); }
+.login-body button { background: var(--primary); border: none; color: var(--canvas); padding: 11px 16px; font-family: var(--font); font-size: 13px; font-weight: 500; border-radius: 8px; cursor: pointer; transition: background 0.2s; margin-top: 8px; }
+.login-body button:hover { background: var(--primary-active); }
+.login-body .login-error { color: var(--error); font-size: 12px; min-height: 16px; }
+.login-body .logged-in { color: var(--success); font-size: 14px; font-weight: 500; }
+.login-body .logout-btn { background: var(--canvas); border: 1px solid var(--hairline); color: var(--muted); padding: 9px 12px; font-family: var(--font); font-size: 12px; border-radius: 8px; cursor: pointer; margin-top: 4px; }
+.login-body .logout-btn:hover { border-color: var(--ink); color: var(--ink); }
 .tab-bar { background: var(--canvas); border-bottom: 1px solid var(--hairline-soft); display: flex; padding: 0 24px; gap: 24px; flex-shrink: 0; }
 .tab { padding: 14px 0; font-size: 16px; font-weight: 600; color: var(--muted-soft); cursor: pointer; border-bottom: 2px solid transparent; user-select: none; transition: color 0.2s; }
 .tab:hover { color: var(--ink); }
@@ -45,15 +58,6 @@ body { font-family: var(--font); background: var(--canvas); color: var(--ink); d
 .main { flex: 1; display: flex; min-height: 0; }
 .tab-content { display: none; height: 100%; width: 100%; }
 .tab-content.active { display: flex; }
-.logs-container { flex: 1; margin: 24px; margin-right: 8px; background: var(--canvas); border: 1px solid var(--hairline-soft); border-radius: 14px; box-shadow: var(--shadow); display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
-.logs-header { padding: 12px 20px; background: var(--surface-soft); border-bottom: 1px solid var(--hairline-soft); font-size: 13px; font-weight: 500; color: var(--muted); display: flex; justify-content: space-between; flex-shrink: 0; }
-#logs { flex: 1; overflow-y: auto; padding: 12px 20px; font-size: 12px; line-height: 1.6; }
-.log-entry { white-space: pre-wrap; word-break: break-all; font-family: var(--mono); font-size: 11.5px; }
-.log-INFO { color: var(--muted); }
-.log-ERROR { color: var(--error); }
-.log-WARN { color: var(--warn); }
-.log-DEBUG { color: var(--muted-soft); }
-.log-ts { color: var(--muted-soft); margin-right: 8px; }
 .batches-container { flex: 1; margin: 24px; background: var(--canvas); border: 1px solid var(--hairline-soft); border-radius: 14px; box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden; }
 .batches-header { padding: 12px 20px; background: var(--surface-soft); border-bottom: 1px solid var(--hairline-soft); font-size: 13px; font-weight: 500; color: var(--muted); display: flex; justify-content: space-between; flex-shrink: 0; }
 .batches-table-wrap { flex: 1; overflow: auto; }
@@ -83,6 +87,9 @@ body { font-family: var(--font); background: var(--canvas); color: var(--ink); d
 .audit-toolbar button, .load-more { border: 1px solid var(--hairline); background: var(--canvas); border-radius: 7px; padding: 8px 12px; cursor: pointer; font: 12px var(--font); color: var(--ink); }
 .audit-toolbar button:hover, .load-more:hover { border-color: var(--ink); }
 .audit-toolbar .danger-btn { color: var(--error); border-color: #e8b4aa; }
+.audit-toolbar .btn-success { background: #30d158; border: none; border-radius: 4px; color: #fdfcfc; font-weight: 600; padding: 8px 14px; }
+.audit-toolbar .btn-success:hover { background: #28b74c; border: none; }
+.audit-table .audit-data, .audit-table .audit-detail-col { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .audit-table-wrap { flex: 1; overflow: auto; }
 .audit-table { width: 100%; border-collapse: collapse; font-size: 11px; }
 .audit-table th { position: sticky; top: 0; background: var(--canvas); color: var(--muted); padding: 11px 10px; text-align: left; border-bottom: 1px solid var(--hairline-soft); white-space: nowrap; }
@@ -97,4 +104,5 @@ body { font-family: var(--font); background: var(--canvas); color: var(--ink); d
 .audit-status-received, .audit-status-sent { background: var(--surface-strong); color: var(--muted); }
 .audit-status-pass { background: var(--success-bg); color: var(--success); }
 .audit-status-fail { background: #fff1f0; color: var(--error); }
+@media (max-width: 900px) { .landing-container { flex-direction: column; } .login-panel { width: 100%; } }
 @media (max-width: 700px) { .audit-container { margin: 10px; } .audit-toolbar { align-items: stretch; } .audit-toolbar button { flex: 1; } .audit-table { min-width: 900px; } }

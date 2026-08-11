@@ -10,6 +10,7 @@ import (
 func newMux() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", handlers.Health)
+	mux.HandleFunc("/api/status", handlers.Status)
 	mux.Handle("/ipc/IPCLogin", auditIPC(http.HandlerFunc(handlers.Login)))
 	mux.Handle("/ipc/IPCLogout", auditIPC(http.HandlerFunc(handlers.Logout)))
 	mux.Handle("/ipc/IPCAcknowledgeCompletion", auditIPC(http.HandlerFunc(handlers.AcknowledgeCompletion)))
@@ -26,7 +27,6 @@ func newMux() *http.ServeMux {
 	mux.Handle("/api/batches/detail", webui.RequireAuth(http.HandlerFunc(handlers.BatchDetail)))
 	mux.Handle("/api/audit", webui.RequireAuth(http.HandlerFunc(webui.Audit)))
 	mux.Handle("/api/audit/export", webui.RequireAuth(http.HandlerFunc(webui.AuditExport)))
-	mux.Handle("/api/audit/delete", webui.RequireAdmin(http.HandlerFunc(webui.AuditDelete)))
 	mux.HandleFunc("/api/auth/login", webui.DashboardLogin)
 	mux.HandleFunc("/api/auth/me", webui.DashboardMe)
 	mux.HandleFunc("/api/auth/logout", webui.DashboardLogout)

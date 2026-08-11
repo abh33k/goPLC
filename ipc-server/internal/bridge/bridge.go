@@ -48,7 +48,7 @@ func Forward(endpoint string, body []byte) ([]byte, int, error) {
 	log.Printf("BRIDGE -> POST %s", targetURL)
 	log.Printf("BRIDGE payload: %s", MaskSensitive(body))
 	correlation := fmt.Sprintf("loftware-%d", time.Now().UnixNano())
-	audit.Record(audit.Input{EventType: "LOFTWARE_REQUEST", Direction: "OUTBOUND", Source: "IPC", Endpoint: endpoint, CorrelationID: correlation, RequestData: body, Details: "Request sent to Loftware"})
+	audit.Record(audit.Input{EventType: "LOFTWARE_REQUEST", Source: "IPC", Target: "LOFTWARE", Endpoint: endpoint, CorrelationID: correlation, Data: body, Details: "Request sent to Loftware"})
 
 	req, err := http.NewRequest("POST", targetURL, bytes.NewReader(body))
 	if err != nil {
@@ -65,7 +65,7 @@ func Forward(endpoint string, body []byte) ([]byte, int, error) {
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		audit.Record(audit.Input{EventType: "LOFTWARE_RESPONSE", Direction: "INBOUND", Source: "LOFTWARE", Endpoint: endpoint, CorrelationID: correlation, HTTPStatus: 0, Success: false, Details: err.Error()})
+		audit.Record(audit.Input{EventType: "LOFTWARE_RESPONSE", Source: "LOFTWARE", Target: "IPC", Endpoint: endpoint, CorrelationID: correlation, HTTPStatus: 0, Success: false, Details: err.Error()})
 		return nil, 0, fmt.Errorf("remote call: %w", err)
 	}
 	defer resp.Body.Close()
@@ -83,7 +83,7 @@ func Forward(endpoint string, body []byte) ([]byte, int, error) {
 			success = value
 		}
 	}
-	audit.Record(audit.Input{EventType: "LOFTWARE_RESPONSE", Direction: "INBOUND", Source: "LOFTWARE", Endpoint: endpoint, CorrelationID: correlation, ResponseData: respBody, HTTPStatus: resp.StatusCode, Success: success, Details: "Response received from Loftware"})
+	audit.Record(audit.Input{EventType: "LOFTWARE_RESPONSE", Source: "LOFTWARE", Target: "IPC", Endpoint: endpoint, CorrelationID: correlation, Data: respBody, HTTPStatus: resp.StatusCode, Success: success, Details: "Response received from Loftware"})
 
 	return respBody, resp.StatusCode, nil
 }

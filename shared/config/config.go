@@ -36,11 +36,10 @@ type LabelConfig struct {
 }
 
 type AuditConfig struct {
-	Database       string   `yaml:"database"`
-	Timezone       string   `yaml:"timezone"`
-	AdminUser      string   `yaml:"adminUser"`
-	AdminPassword  string   `yaml:"adminPassword"`
-	Administrators []string `yaml:"administrators"`
+	Database      string   `yaml:"database"`
+	Timezone      string   `yaml:"timezone"`
+	AdminUser     string   `yaml:"adminUser"`
+	AdminPassword string   `yaml:"adminPassword"`
 }
 
 // PLCServerConfig represents the PLC simulator server configuration
@@ -70,6 +69,13 @@ type OpcUAConfig struct {
 	Namespace string `yaml:"namespace"`
 }
 
+// DashboardConfig holds IPC dashboard settings.
+type DashboardConfig struct {
+	// BatchRefreshSec is how often the Batch Management tab polls /api/batches.
+	// Zero or negative falls back to the 5s default.
+	BatchRefreshSec int `yaml:"batchRefreshSec"`
+}
+
 // IPCConfig is the configuration for the IPC server
 type IPCConfig struct {
 	Port         int                `yaml:"port"`
@@ -79,6 +85,7 @@ type IPCConfig struct {
 	Printers     PrinterConfig      `yaml:"printers"`
 	Labels       LabelConfig        `yaml:"labels"`
 	Audit        AuditConfig        `yaml:"audit"`
+	Dashboard    DashboardConfig    `yaml:"dashboard"`
 }
 
 // PLCSimIPCConfig tells the PLC simulator where to reach the IPC server.

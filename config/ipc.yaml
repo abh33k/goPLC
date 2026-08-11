@@ -32,3 +32,6 @@ labels:
 audit:
   database: "data/ipc-audit.db"
   timezone: "Asia/Singapore"
+
+dashboard:
+  batchRefreshSec: 5

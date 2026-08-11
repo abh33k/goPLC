@@ -54,13 +54,15 @@ func auditIPC(next http.Handler) http.Handler {
 			}
 		}
 		eventType := "PLC_REQUEST"
+		source := audit.PLC(plcID)
 		if r.URL.Path == "/ipc/IPCAcknowledgeCompletion" {
 			eventType = "M2_ACK_COMPLETION"
+			source = "PLC M2"
 		}
-		audit.Record(audit.Input{EventType: eventType, Direction: "INBOUND", Source: "PLC", PLCID: plcID, Operator: operator, Endpoint: r.URL.Path, CorrelationID: correlation, RequestData: body, Details: "IPC request received"})
+		audit.Record(audit.Input{EventType: eventType, Source: source, Target: "IPC", Operator: operator, Endpoint: r.URL.Path, CorrelationID: correlation, Data: body, Details: "IPC request received"})
 		rw := &auditResponseWriter{ResponseWriter: w}
 		next.ServeHTTP(rw, r)
-		audit.Record(audit.Input{EventType: "PLC_RESPONSE", Direction: "OUTBOUND", Source: "IPC", PLCID: plcID, Operator: operator, Endpoint: r.URL.Path, CorrelationID: correlation, ResponseData: rw.body.Bytes(), HTTPStatus: rw.status, Success: responseSuccess(rw.status, rw.body.Bytes()), Details: "IPC response sent"})
+		audit.Record(audit.Input{EventType: "PLC_RESPONSE", Source: "IPC", Target: source, Operator: operator, Endpoint: r.URL.Path, CorrelationID: correlation, Data: rw.body.Bytes(), HTTPStatus: rw.status, Success: responseSuccess(rw.status, rw.body.Bytes()), Details: "IPC response sent"})
 	})
 }
 

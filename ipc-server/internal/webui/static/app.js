@@ -1,8 +1,6 @@
 (function () {
     'use strict';
 
-    const logsDiv = document.getElementById('logs');
-    const countSpan = document.getElementById('log-count');
     const batchList = document.getElementById('batch-list');
     const batchCount = document.getElementById('batch-count');
     const loginError = document.getElementById('loginError');
@@ -10,13 +8,16 @@
     const batchesContent = document.getElementById('tab-batches');
     const auditTab = document.querySelector('.tab[data-tab="audit"]');
     const auditContent = document.getElementById('tab-audit');
-    let logCount = 0;
     let loggedInUser = '';
     let csrfToken = '';
-    let logStream = null;
     let auditBefore = 0;
     let auditHasMore = false;
     let auditLoaded = 0;
+    let currentTab = 'landing';
+    let batchRefreshSec = 5;
+    let batchTimer = null;
+    let statusTimer = null;
+    const expandedBatches = {};
 
     function formatTs(ts) {
         if (!ts) return '';
@@ -31,8 +32,9 @@
         if (batchesContent) batchesContent.style.display = authenticated ? '' : 'none';
         if (auditTab) auditTab.style.display = authenticated ? '' : 'none';
         if (auditContent) auditContent.style.display = authenticated ? '' : 'none';
-        if (!authenticated && document.getElementById('tab-logs')) {
-            document.getElementById('tab-logs').classList.add('active');
+        if (!authenticated) {
+            if (batchTimer) { clearInterval(batchTimer); batchTimer = null; }
+            if (currentTab !== 'landing') switchTab('landing');
         }
     }
 
@@ -68,9 +70,7 @@
             csrfToken = data.csrf_token || '';
             renderLoggedIn();
             setAuthenticated(true);
-            var deleteButton = document.getElementById('audit-delete');
-            if (deleteButton) deleteButton.style.display = data.admin ? '' : 'none';
-            startLogStream();
+            ensureBatchPolling();
         });
     }
 
@@ -93,8 +93,42 @@
         document.getElementById('tab-' + name).classList.add('active');
         document.querySelectorAll('.tab').forEach(function (t) { t.classList.remove('active'); });
         document.querySelector('.tab[data-tab="' + name + '"]').classList.add('active');
+        currentTab = name;
         if (name === 'batches' && loggedInUser) loadBatches();
         if (name === 'audit' && loggedInUser) loadAudit(false);
+    }
+
+    // --- Landing status ---
+    function setStatusItem(elId, on, text) {
+        var el = document.getElementById(elId);
+        if (!el) return;
+        var dot = el.querySelector('.status-dot');
+        if (dot) dot.setAttribute('data-state', on ? 'on' : 'off');
+        var value = el.querySelector('.status-value');
+        if (value) value.textContent = text;
+    }
+
+    function loadStatus() {
+        fetch('/api/status').then(function (r) { return r.json(); }).then(function (data) {
+            var running = data.status === 'running';
+            var stateText = running ? 'Running' : (data.status === 'starting' ? 'Starting' : (data.status || 'Unknown'));
+            setStatusItem('status-server', running, stateText);
+            var sec = parseInt(data.batch_refresh_sec, 10);
+            if (sec > 0 && sec !== batchRefreshSec) { batchRefreshSec = sec; ensureBatchPolling(); }
+            (data.plcs || []).forEach(function (p) {
+                if (p.id === 'plc.M1') setStatusItem('status-m1', p.connected, p.connected ? 'Connected · ' + p.name : 'Disconnected');
+                if (p.id === 'plc.M2') setStatusItem('status-m2', p.connected, p.connected ? 'Connected · ' + p.name : 'Disconnected');
+            });
+        }).catch(function () {
+            setStatusItem('status-server', false, 'Unreachable');
+        });
+    }
+
+    function ensureBatchPolling() {
+        if (batchTimer) clearInterval(batchTimer);
+        batchTimer = setInterval(function () {
+            if (loggedInUser && currentTab === 'batches') loadBatches();
+        }, batchRefreshSec * 1000);
     }
 
     document.querySelectorAll('.tab:not(.disabled)').forEach(function (tab) {
@@ -140,8 +174,9 @@
             var status = complete ? '<span class="badge-complete">Verified</span>' :
                 '<span class="badge-progress">In Progress</span>';
             var disabled = batch.labels_verified === 0 ? ' disabled' : '';
+            var key = batch.obd + '|' + batch.bcid;
             html += '<tr>' +
-                '<td><button class="batch-expand-btn" data-obd="' + escapeHtml(batch.obd) + '" data-bcid="' + escapeHtml(batch.bcid) + '">+</button></td>' +
+                '<td><button class="batch-expand-btn" data-key="' + escapeHtml(key) + '" data-obd="' + escapeHtml(batch.obd) + '" data-bcid="' + escapeHtml(batch.bcid) + '">' + (expandedBatches[key] ? '-' : '+') + '</button></td>' +
                 '<td>' + escapeHtml(batch.obd) + '</td>' +
                 '<td class="bcid">' + escapeHtml(batch.bcid) + '</td>' +
                 '<td>' + escapeHtml(batch.mat) + '</td>' +
@@ -161,6 +196,7 @@
             button.addEventListener('click', function () {
                 toggleBatchDetail(button);
             });
+            if (expandedBatches[button.dataset.key]) loadBatchDetail(button);
         });
     }
 
@@ -218,44 +254,63 @@
         overlay.appendChild(box);
     }
 
-    function toggleBatchDetail(button) {
+    function loadBatchDetail(button) {
         var row = button.closest('tr');
-        var next = row.nextElementSibling;
-        if (next && next.classList.contains('batch-detail-row')) {
-            next.remove();
-            button.textContent = '+';
-            return;
-        }
         fetch('/api/batches/detail?obd=' + encodeURIComponent(button.dataset.obd) + '&bcid=' + encodeURIComponent(button.dataset.bcid))
             .then(function (r) { return r.json(); })
             .then(function (data) {
-                var details = data.details || [];
-                var html = '<tr class="batch-detail-row"><td colspan="12"><table class="batch-detail-table">' +
-                    '<thead><tr><th>Seq</th><th>BC2D</th><th>Prints</th><th>Print Times</th><th>Applied</th><th>Applied At</th><th>Verified</th><th>Verified At</th></tr></thead><tbody>';
-                details.forEach(function (detail) {
-                    var printTimes = (detail.print_timestamps || []).map(function (ts) { return formatTs(ts); }).join(', ');
-                    var appliedAt = (detail.applied_at || []).map(function (ts) { return formatTs(ts); }).join(', ');
-                    html += '<tr><td>' + escapeHtml(detail.seq) + '</td><td>' + escapeHtml(detail.label_code) + '</td>' +
-                        '<td>' + escapeHtml(detail.prints) + '</td>' +
-                        '<td style="font-size:11px;color:#666">' + escapeHtml(printTimes || '---') + '</td>' +
-                        '<td>' + escapeHtml(detail.applied) + '</td>' +
-                        '<td style="font-size:11px;color:#666">' + escapeHtml(appliedAt || '---') + '</td>' +
-                        '<td>' + (detail.verified ? '<span class="badge-complete">Yes</span>' : '<span class="badge-progress">No</span>') + '</td>' +
-                        '<td>' + escapeHtml(formatTs(detail.verified_at) || '---') + '</td></tr>';
-                });
-                html += '</tbody></table></td></tr>';
-                row.insertAdjacentHTML('afterend', html);
-                button.textContent = '-';
+                if (!row.isConnected) return;
+                var next = row.nextElementSibling;
+                if (next && next.classList.contains('batch-detail-row')) next.remove();
+                row.insertAdjacentHTML('afterend', detailRowsHtml(data.details || []));
             })
             .catch(function () {});
+    }
+
+    function detailRowsHtml(details) {
+        var html = '<tr class="batch-detail-row"><td colspan="12"><table class="batch-detail-table">' +
+            '<thead><tr><th>Seq</th><th>BC2D</th><th>Prints</th><th>Print Times</th><th>Applied</th><th>Applied At</th><th>Verified</th><th>Verified At</th></tr></thead><tbody>';
+        details.forEach(function (detail) {
+            var printTimes = (detail.print_timestamps || []).map(function (ts) { return formatTs(ts); }).join(', ');
+            var appliedAt = (detail.applied_at || []).map(function (ts) { return formatTs(ts); }).join(', ');
+            html += '<tr><td>' + escapeHtml(detail.seq) + '</td><td>' + escapeHtml(detail.label_code) + '</td>' +
+                '<td>' + escapeHtml(detail.prints) + '</td>' +
+                '<td style="font-size:11px;color:#666">' + escapeHtml(printTimes || '---') + '</td>' +
+                '<td>' + escapeHtml(detail.applied) + '</td>' +
+                '<td style="font-size:11px;color:#666">' + escapeHtml(appliedAt || '---') + '</td>' +
+                '<td>' + (detail.verified ? '<span class="badge-complete">Yes</span>' : '<span class="badge-progress">No</span>') + '</td>' +
+                '<td>' + escapeHtml(formatTs(detail.verified_at) || '---') + '</td></tr>';
+        });
+        html += '</tbody></table></td></tr>';
+        return html;
+    }
+
+    function toggleBatchDetail(button) {
+        var row = button.closest('tr');
+        var key = button.dataset.key;
+        if (expandedBatches[key]) {
+            delete expandedBatches[key];
+            button.textContent = '+';
+            var next = row.nextElementSibling;
+            if (next && next.classList.contains('batch-detail-row')) next.remove();
+            return;
+        }
+        expandedBatches[key] = true;
+        button.textContent = '-';
+        loadBatchDetail(button);
+    }
+
+    function todayISO() {
+        var d = new Date();
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
     }
 
     function auditQuery() {
         var params = new URLSearchParams();
         var from = document.getElementById('audit-from').value, to = document.getElementById('audit-to').value;
         if (from) params.set('from', from); if (to) params.set('to', to);
-        var event = document.getElementById('audit-event').value, plc = document.getElementById('audit-plc').value;
-        if (event) params.set('event_type', event); if (plc) params.set('plc_id', plc);
+        var event = document.getElementById('audit-event').value, target = document.getElementById('audit-target').value;
+        if (event) params.set('event_type', event); if (target) params.set('target', target);
         if (auditBefore) params.set('before_id', auditBefore);
         return params.toString();
     }
@@ -266,8 +321,10 @@
             (data.entries || []).forEach(function(e) {
                 var row = document.createElement('tr'); row.className = 'audit-row';
                 var status = auditStatus(e);
-                row.innerHTML = '<td class="audit-ts">' + escapeHtml(e.timestamp) + '</td><td>' + escapeHtml(e.event_type) + '</td><td>' + escapeHtml(e.direction) + '</td><td>' + escapeHtml(e.source) + '</td><td>' + escapeHtml(e.plc_id) + '</td><td>' + escapeHtml(e.operator) + '</td><td>' + escapeHtml(e.endpoint) + '</td><td><span class="audit-status-' + status.toLowerCase() + '">' + status + '</span></td>';
-                var details = document.createElement('tr'); details.className = 'audit-detail'; details.innerHTML = '<td colspan="8"><strong>Correlation:</strong> ' + escapeHtml(e.correlation_id) + '<br><strong>Details:</strong> ' + escapeHtml(e.details || '') + (e.request_data ? '<br><strong>Request:</strong> <code>' + escapeHtml(e.request_data) + '</code>' : '') + (e.response_data ? '<br><strong>Response:</strong> <code>' + escapeHtml(e.response_data) + '</code>' : '') + '<br><strong>Hash:</strong> ' + escapeHtml(e.entry_hash) + '</td>';
+                var rawData = e.data || '';
+                var snippet = rawData.length > 80 ? rawData.slice(0, 77) + '...' : rawData;
+                row.innerHTML = '<td>' + escapeHtml(e.id) + '</td><td class="audit-ts">' + escapeHtml(e.timestamp) + '</td><td>' + escapeHtml(e.event_type) + '</td><td>' + escapeHtml(e.source) + '</td><td>' + escapeHtml(e.target) + '</td><td>' + escapeHtml(e.operator) + '</td><td>' + escapeHtml(e.endpoint) + '</td><td class="audit-data">' + escapeHtml(snippet) + '</td><td>' + (e.http_status ? escapeHtml(e.http_status) : '&mdash;') + '</td><td><span class="audit-status-' + status.toLowerCase() + '">' + status + '</span></td><td class="audit-detail-col">' + escapeHtml(e.details || '') + '</td>';
+                var details = document.createElement('tr'); details.className = 'audit-detail'; details.innerHTML = '<td colspan="11"><strong>Correlation:</strong> ' + escapeHtml(e.correlation_id) + (e.data ? '<br><strong>Data:</strong> <code>' + escapeHtml(e.data) + '</code>' : '') + '<br><strong>Hash:</strong> ' + escapeHtml(e.entry_hash) + '</td>';
                 row.addEventListener('click', function() { details.classList.toggle('open'); }); list.appendChild(row); list.appendChild(details);
             });
             auditLoaded += (data.entries || []).length; auditBefore = data.next_before_id || 0; auditHasMore = !!data.has_more;
@@ -280,47 +337,16 @@
         if (entry.event_type === 'PLC_RESPONSE' || entry.event_type === 'LOFTWARE_RESPONSE') return entry.success ? 'PASS' : 'FAIL';
         return entry.success ? 'PASS' : 'FAIL';
     }
+    var auditFrom = document.getElementById('audit-from');
+    var auditTo = document.getElementById('audit-to');
+    if (auditFrom) auditFrom.value = todayISO();
+    if (auditTo) auditTo.value = todayISO();
     var auditFilter = document.getElementById('audit-filter');
     var auditMore = document.getElementById('audit-more');
     var auditExport = document.getElementById('audit-export');
-    var auditDelete = document.getElementById('audit-delete');
     if (auditFilter) auditFilter.addEventListener('click', function() { loadAudit(false); });
     if (auditMore) auditMore.addEventListener('click', function() { loadAudit(true); });
     if (auditExport) auditExport.addEventListener('click', function() { var q = auditQuery().replace(/before_id=\d+&?/, ''); window.location.href = '/api/audit/export?' + q; });
-    if (auditDelete) auditDelete.addEventListener('click', function() { var from = document.getElementById('audit-from').value, to = document.getElementById('audit-to').value, reason = prompt('Reason for soft deletion:'); if (!from || !to || !reason) return; fetch('/api/audit/delete', {method:'POST', headers:{'Content-Type':'application/json','X-CSRF-Token':csrfToken}, body:JSON.stringify({from:from,to:to,reason:reason})}).then(function(r){return r.json();}).then(function(d){ alert(d.message || ('Soft deleted ' + d.deleted + ' records')); loadAudit(false); }); });
-
-    // --- Logs ---
-    function appendLog(entry) {
-        const div = document.createElement('div');
-        div.className = 'log-entry';
-        div.innerHTML =
-            '<span class="log-ts">' + formatTs(entry.timestamp) + '</span> ' +
-            '<span class="log-' + entry.level + '">[' + entry.level + ']</span> ' +
-            entry.message;
-        logsDiv.appendChild(div);
-        logCount++;
-        if (logCount > 500) {
-            logsDiv.removeChild(logsDiv.firstChild);
-        }
-        countSpan.textContent = logCount + ' entries';
-        logsDiv.scrollTop = logsDiv.scrollHeight;
-    }
-
-    // --- EventSource (logs) ---
-    function startLogStream() {
-        if (logStream) logStream.close();
-        logStream = new EventSource('/logs/stream');
-        logStream.addEventListener('init', function (e) {
-            const entries = JSON.parse(e.data);
-            entries.forEach(appendLog);
-        });
-        logStream.addEventListener('log', function (e) {
-            appendLog(JSON.parse(e.data));
-        });
-        logStream.onerror = function () {
-            countSpan.textContent = 'disconnected - reconnecting...';
-        };
-    }
 
     // --- Expose for onclick handlers in dynamically generated HTML ---
     window.completeBatch = completeBatch;
@@ -328,6 +354,8 @@
 
     setAuthenticated(false);
     bindLogin();
+    loadStatus();
+    statusTimer = setInterval(loadStatus, 5000);
     loadCurrentUser().catch(function () {
         setAuthenticated(false);
     });

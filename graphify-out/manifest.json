@@ -378,5 +378,15 @@
     "mtime": 1786405137.6545725,
     "ast_hash": "6eda80d7e58bd2aa145f603864f199ff",
     "semantic_hash": "6eda80d7e58bd2aa145f603864f199ff"
+  },
+  "/home/abheek/projects/goPLC/.opencode/opencode.json": {
+    "mtime": 1786423716.016804,
+    "ast_hash": "e5f74d14a81702b55bdf53b33ec991d7",
+    "semantic_hash": "e5f74d14a81702b55bdf53b33ec991d7"
+  },
+  "/home/abheek/projects/goPLC/.opencode/plugins/graphify.js": {
+    "mtime": 1786423692.9616203,
+    "ast_hash": "64ccd3c03dbfe0980b6095766f5c4e52",
+    "semantic_hash": "64ccd3c03dbfe0980b6095766f5c4e52"
   }
 }
