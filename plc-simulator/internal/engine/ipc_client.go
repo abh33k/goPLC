@@ -32,10 +32,10 @@ type IPCProvider interface {
 	PreparePrint(plcID, mat, lot string, quantity int32) IPCResult
 	VerifyLabel(plcID, bc2d string) IPCResult
 	PrintRequest(plcID string, flag int) IPCResult
-	LabelApplied(plcID string) IPCResult
+	LabelApplied(plcID, labelCode string) IPCResult
 	AcknowledgeCompletion(plcID string) IPCResult
 	ResumeBatch(plcID, bcid string) IPCResult
-	IncompleteBatches(plcID string) IPCResult
+	IncompleteBatches(plcID, bcid string) IPCResult
 }
 
 var ipc IPCProvider = &httpIPC{}
@@ -173,9 +173,9 @@ func (c *httpIPC) PrintRequest(plcID string, flag int) IPCResult {
 	})
 }
 
-func (c *httpIPC) LabelApplied(plcID string) IPCResult {
+func (c *httpIPC) LabelApplied(plcID, labelCode string) IPCResult {
 	return c.call("/ipc/IPCLabelApplied", map[string]interface{}{
-		"PLCID": plcID,
+		"PLCID": plcID, "BC2D": labelCode,
 	})
 }
 
@@ -187,8 +187,8 @@ func (c *httpIPC) ResumeBatch(plcID, bcid string) IPCResult {
 	return c.call("/ipc/IPCResumeBatch", map[string]interface{}{"PLCID": plcID, "BCID": bcid})
 }
 
-func (c *httpIPC) IncompleteBatches(plcID string) IPCResult {
-	return c.call("/ipc/IPCIncompleteBatches", map[string]interface{}{"PLCID": plcID})
+func (c *httpIPC) IncompleteBatches(plcID, bcid string) IPCResult {
+	return c.call("/ipc/IPCIncompleteBatches", map[string]interface{}{"PLCID": plcID, "BCID": bcid})
 }
 
 // --- Engine wrappers (replaced ipc_sim.go) ---
@@ -268,11 +268,11 @@ func (e *Engine) IPCVerifyLabel(bc2d string) bool {
 	return e.provider().VerifyLabel(e.ipcID(), bc2d).Success
 }
 
-func (e *Engine) IPCLabelApplied() bool {
+func (e *Engine) IPCLabelApplied(labelCode string) bool {
 	if !e.ipcAllowed() {
 		return false
 	}
-	return e.provider().LabelApplied(e.ipcID()).Success
+	return e.provider().LabelApplied(e.ipcID(), labelCode).Success
 }
 
 func (e *Engine) IPCPrintRequest(flag int) IPCResult {
@@ -293,10 +293,16 @@ func (e *Engine) IPCResumeBatch(bcid string) IPCResult {
 // session's selected OBD. Best-effort: an unavailable IPC simply yields an
 // empty list so the HMI hides the continue section.
 func (e *Engine) IPCListIncompleteBatches() []types.IncompleteBatch {
+	return e.IPCIncompleteBatches("")
+}
+
+// IPCIncompleteBatches retrieves all candidates when bcid is empty, or one
+// selected candidate's ledger details when a BCID is supplied.
+func (e *Engine) IPCIncompleteBatches(bcid string) []types.IncompleteBatch {
 	if !e.ipcAllowed() {
 		return nil
 	}
-	res := e.provider().IncompleteBatches(e.ipcID())
+	res := e.provider().IncompleteBatches(e.ipcID(), bcid)
 	raw, ok := res.Data["incompleteBatches"]
 	if !ok {
 		return nil

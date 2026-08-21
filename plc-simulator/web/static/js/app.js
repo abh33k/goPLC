@@ -7,6 +7,7 @@ let prevIncompleteSig = '';
 let lastCellData = null;
 let selectedStation = '51';
 let m1Incomplete = [];
+let m1SelectedResume = null;
 let pendingPrintCallback = false;
 let autoFeedEnabled = false;
 let statusTimers = { m1: null, m2: null };
@@ -203,7 +204,10 @@ function handlePLCUpdate(data) {
         seedDeviceFaults('PLC1', d.activeFaults || {});
         const renderData = Object.assign({}, d, lastCellData ? { cell: lastCellData } : {});
         const resp = { state: data.PLC1.state, data: renderData };
-        const incSig = (renderData.incompleteBatches || []).map(b => b.bcid).join(',');
+        const incSig = JSON.stringify({
+            ids: (renderData.incompleteBatches || []).map(b => b.bcid),
+            selected: renderData.selectedResumeBatch || null
+        });
         const changed = data.PLC1.state !== prevState.PLC1 || incSig !== prevIncompleteSig;
         prevIncompleteSig = incSig;
         plcData.PLC1 = data.PLC1;
@@ -478,32 +482,28 @@ function renderM1Screen(state, d) {
             msg.className = 'panel-message info';
             break;
         case 'LINE_CLEARED': {
-            const incomplete = Array.isArray(d.incompleteBatches) ? d.incompleteBatches : [];
-            let continueSection = '';
-            if (incomplete.length > 0) {
-                m1Incomplete = incomplete;
-                const options = incomplete.map(b =>
-                    `<option value="${b.bcid}" ${b.bcid === incomplete[0].bcid ? 'selected' : ''}>${b.bcid}</option>`).join('');
-                continueSection = `
-                    <h3 style="color: ${color}">CONTINUE INCOMPLETE BATCH</h3>
-                    <div class="form-group"><label>Batch Card</label>
-                        <select id="m1-resume-bcid" onchange="m1ResumePreview()">${options}</select>
-                    </div>
-                    <div class="batch-summary" id="m1-resume-details"></div>
-                    <button class="btn btn-primary" onclick="m1ResumeBatch()">Resume Batch</button>
-                    <h3 style="color: ${color};margin-top:18px">PROCESS NEW BATCH</h3>`;
-            }
-            main.innerHTML = `
-                ${continueSection}
-                <div class="form-group"><label>MAT (Material Code)</label><input type="text" id="m1-mat" maxlength="50" placeholder="Enter material code"></div>
-                <div class="form-group"><label>LOT (Batch Code)</label><input type="text" id="m1-lot" maxlength="50" placeholder="Enter batch code"></div>
-                <div class="form-group"><label>Quantity</label><input type="number" id="m1-qty" min="1" placeholder="Number of labels"></div>
-                <button class="btn btn-primary" onclick="m1PreparePrint()">Prepare Print</button>`;
-            if (incomplete.length > 0) {
-                m1ResumePreview();
-                msg.innerHTML = 'Line cleared. Continue an incomplete batch or prepare a new one.';
+            m1Incomplete = Array.isArray(d.incompleteBatches) ? d.incompleteBatches : [];
+            m1SelectedResume = d.selectedResumeBatch || null;
+            if (m1Incomplete.length === 0) {
+                renderM1NewBatchForm();
+                msg.innerHTML = 'Line cleared. Prepare a new batch.';
             } else {
-                msg.innerHTML = '';
+                main.innerHTML = `
+                    <section class="selector-block">
+                        <div class="selector-kicker">NEW BATCH</div>
+                        <button class="btn btn-secondary" onclick="renderM1NewBatchForm()">Process New Batch</button>
+                    </section>
+                    <section class="selector-block">
+                        <div class="selector-kicker">CONTINUE BATCH</div>
+                        <label class="form-label" for="m1-resume-bcid">Batch ID</label>
+                        <div class="selector-select-row">
+                            <input type="text" id="m1-resume-bcid" maxlength="50" placeholder="e.g. 403444">
+                            <button class="btn btn-primary" onclick="m1SelectResumeBatch()">Select Batch</button>
+                        </div>
+                        <div class="selector-details" id="m1-resume-details">${m1ResumeDetailsHTML()}</div>
+                        <button class="btn btn-primary" onclick="m1ResumeBatch()" ${m1SelectedResume ? '' : 'disabled'}>Prepare Print</button>
+                    </section>`;
+                msg.innerHTML = 'Line cleared. Select a batch to continue, or process a new batch.';
             }
             msg.className = 'panel-message info';
             break;
@@ -774,25 +774,47 @@ function selectStation(btn, val) {
     btn.classList.add('active');
 }
 
-function m1ResumePreview() {
-    const sel = document.getElementById('m1-resume-bcid');
-    const box = document.getElementById('m1-resume-details');
-    if (!sel || !box) return;
-    const b = (m1Incomplete || []).find(x => x.bcid === sel.value);
-    if (!b) { box.innerHTML = ''; return; }
-    box.innerHTML = `
-        <div class="var-row"><span class="var-label">Material</span><span class="var-value">${b.mat || '[TBC]'}</span></div>
-        <div class="var-row"><span class="var-label">Lot</span><span class="var-value">${b.lot || '[TBC]'}</span></div>
-        <div class="var-row"><span class="var-label">Total</span><span class="var-value">${b.total}</span></div>
-        <div class="var-row"><span class="var-label">Printed</span><span class="var-value">${b.printed}</span></div>
-        <div class="var-row"><span class="var-label">Verified</span><span class="var-value">${b.verified}</span></div>
-        <div class="var-row"><span class="var-label">To Print</span><span class="var-value">${b.remaining}</span></div>`;
+function m1ResumeDetailsHTML() {
+    const b = m1SelectedResume;
+    if (!b) return '<p class="selector-empty">Select a batch to load its details.</p>';
+    return `
+        <div class="selected-batch-id">${b.bcid}</div>
+        <div class="batch-detail-grid">
+            <div><span>Material</span><strong>${b.mat || '[TBC]'}</strong></div>
+            <div><span>Lot</span><strong>${b.lot || '[TBC]'}</strong></div>
+            <div><span>Total labels</span><strong>${b.total}</strong></div>
+            <div><span>Printed</span><strong>${b.printed}</strong></div>
+            <div><span>Applied</span><strong>${b.applied}</strong></div>
+            <div><span>Verified</span><strong>${b.verified}</strong></div>
+            <div><span>Remaining</span><strong>${b.remaining}</strong></div>
+        </div>`;
+}
+
+function m1SelectResumeBatch() {
+    const input = document.getElementById('m1-resume-bcid');
+    const bcid = input && input.value.trim();
+    if (!bcid) { showStatus('PLC1', 'Enter a batch card ID', 'error'); return; }
+    sendAction('PLC1', 'selectResumeBatch', { bcid });
 }
 
 function m1ResumeBatch() {
-    const bcid = document.getElementById('m1-resume-bcid').value;
-    if (!bcid) { showStatus('PLC1', 'Select a batch card', 'error'); return; }
+    const bcid = m1SelectedResume && m1SelectedResume.bcid;
+    if (!bcid) { showStatus('PLC1', 'Select a batch card first', 'error'); return; }
     sendAction('PLC1', 'resumeBatch', { bcid });
+}
+
+function renderM1NewBatchForm() {
+    const main = document.getElementById('m1-main');
+    const msg = document.getElementById('m1-message');
+    if (!main) return;
+    main.innerHTML = `
+        <h3 style="color: ${stateColors.LINE_CLEARED}">PREPARE NEW BATCH</h3>
+        <p style="color:var(--mute);font-size:11px;line-height:1.4;margin:0 0 12px">Enter the material, lot, and quantity for a new production batch.</p>
+        <div class="form-group"><label>MAT (Material Code)</label><input type="text" id="m1-mat" maxlength="50" placeholder="Enter material code"></div>
+        <div class="form-group"><label>LOT (Batch Code)</label><input type="text" id="m1-lot" maxlength="50" placeholder="Enter batch code"></div>
+        <div class="form-group"><label>Quantity</label><input type="number" id="m1-qty" min="1" placeholder="Number of labels"></div>
+        <button class="btn btn-primary" onclick="m1PreparePrint()">Prepare Print</button>`;
+    if (msg) msg.innerHTML = 'Prepare a new batch for the selected OBD and workstation.';
 }
 
 function m1PrintSample() {

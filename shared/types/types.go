@@ -98,10 +98,10 @@ type Batch struct {
 	Mat           string `json:"mat"`
 	Lot           string `json:"lot"`
 	Quantity      int32  `json:"quantity"`
-	BCID            string `json:"bcid"`
-	ClearID         string `json:"clearID"`
-	LabelsPrinted   int32  `json:"labelsPrinted"`
-	LabelsTotal     int32  `json:"labelsTotal"`
+	BCID          string `json:"bcid"`
+	ClearID       string `json:"clearID"`
+	LabelsPrinted int32  `json:"labelsPrinted"`
+	LabelsTotal   int32  `json:"labelsTotal"`
 	// QuantityOriginal is the manifest total for a resumed batch; zero for
 	// fresh batches. Display only — the cycle target stays Quantity.
 	QuantityOriginal int32 `json:"quantityOriginal,omitempty"`
@@ -118,6 +118,7 @@ type IncompleteBatch struct {
 	LOT       string `json:"lot"`
 	Total     int    `json:"total"`
 	Printed   int    `json:"printed"`
+	Applied   int    `json:"applied"`
 	Verified  int    `json:"verified"`
 	Remaining int    `json:"remaining"`
 }

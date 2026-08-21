@@ -303,12 +303,14 @@ func (m *MailboxIPC) PrintRequest(plcID string, flag int) engine.IPCResult {
 	})
 }
 
-func (m *MailboxIPC) LabelApplied(plcID string) engine.IPCResult {
+func (m *MailboxIPC) LabelApplied(plcID, labelCode string) engine.IPCResult {
 	srv, err := m.serverFor(plcID)
 	if err != nil {
 		return engine.IPCResult{Success: false, Message: err.Error()}
 	}
-	return m.roundTrip(srv, mailbox.OpLabelApplied, nil)
+	return m.roundTrip(srv, mailbox.OpLabelApplied, map[string]interface{}{
+		mailbox.ReqBC2D: labelCode,
+	})
 }
 
 func (m *MailboxIPC) AcknowledgeCompletion(plcID string) engine.IPCResult {
@@ -334,12 +336,16 @@ func (m *MailboxIPC) ResumeBatch(plcID, bcid string) engine.IPCResult {
 
 // IncompleteBatches lists continue-batch candidates for the session's OBD via
 // mailbox opcode 14. The list travels as a JSON payload string.
-func (m *MailboxIPC) IncompleteBatches(plcID string) engine.IPCResult {
+func (m *MailboxIPC) IncompleteBatches(plcID, bcid string) engine.IPCResult {
 	srv, err := m.serverFor(plcID)
 	if err != nil {
 		return engine.IPCResult{Success: false, Message: err.Error()}
 	}
-	return m.roundTrip(srv, mailbox.OpIncompleteBatches, nil)
+	args := map[string]interface{}{}
+	if bcid != "" {
+		args[mailbox.ReqBCID] = bcid
+	}
+	return m.roundTrip(srv, mailbox.OpIncompleteBatches, args)
 }
 
 // --- typed value helpers (mailbox nodes hold typed Go values) ---

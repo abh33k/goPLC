@@ -35,9 +35,13 @@ func (c *connection) buildRequest(code uint16, vals map[string]interface{}) ipcc
 		req.QTY = strconv.Itoa(asInt(vals[mailbox.ReqQty]))
 	case mailbox.OpPrintRequest:
 		req.Flag = int(asInt16(vals[mailbox.ReqFlag]))
+	case mailbox.OpLabelApplied:
+		req.BC2D = tagString(vals, mailbox.ReqBC2D)
 	case mailbox.OpVerifyLabel:
 		req.BC2D = tagString(vals, mailbox.ReqBC2D)
 	case mailbox.OpResumeBatch:
+		req.BCID = tagString(vals, mailbox.ReqBCID)
+	case mailbox.OpIncompleteBatches:
 		req.BCID = tagString(vals, mailbox.ReqBCID)
 	case mailbox.OpCompleteBatch:
 		req.OBD = tagString(vals, mailbox.ReqOBD)

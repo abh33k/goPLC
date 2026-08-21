@@ -209,6 +209,40 @@ func (s *Store) ApplyNext(bcid, obd string) (string, error) {
 	return "", fmt.Errorf("no printed label awaiting application for BCID %s", bcid)
 }
 
+// ApplyCode records application against the exact label code emitted by the
+// cell. This keeps physical application aligned with verification even when
+// print and robot events are pipelined or a label has been reprinted.
+func (s *Store) ApplyCode(bcid, obd, code string) error {
+	if code == "" {
+		return fmt.Errorf("label code required for BCID %s", bcid)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+
+	ledger, err := s.readLedgerLocked(bcid, obd)
+	if err != nil {
+		return fmt.Errorf("no ledger for BCID %s", bcid)
+	}
+	for i := range ledger.Labels {
+		label := &ledger.Labels[i]
+		if label.LabelCode != code {
+			continue
+		}
+		if len(label.Prints) == 0 || len(label.Applied) >= len(label.Prints) {
+			return fmt.Errorf("label %s has no printed application pending", code)
+		}
+		now := time.Now()
+		label.Applied = append(label.Applied, now)
+		ledger.UpdatedAt = now
+		if err := s.writeLedgerLocked(*ledger); err != nil {
+			return err
+		}
+		return nil
+	}
+	return fmt.Errorf("label code %s not found for BCID %s", code, bcid)
+}
+
 func (s *Store) CurrentSeq(bcid string) int {
 	mu.Lock()
 	defer mu.Unlock()

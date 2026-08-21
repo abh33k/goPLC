@@ -192,7 +192,9 @@
             padding: 12px;
             margin-bottom: 8px;
             min-height: 140px;
+            min-height: 0;
             flex: 1 1 auto;
+            overflow-y: auto;
         }
         .panel-main h3 { color: var(--ink); margin-bottom: 12px; font-size: 16px; font-weight: 700; }
         .panel-main p { color: var(--body); margin-bottom: 8px; }
@@ -376,6 +378,93 @@
             pointer-events: none;
             z-index: 9999;
         }
+
+        .selector-block {
+            border: 1px solid var(--hairline);
+            padding: 12px;
+            background: rgba(255, 255, 255, 0.32);
+        }
+
+        .selector-block + .selector-block { margin-top: 10px; }
+
+        .selector-kicker {
+            color: var(--mute);
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.12em;
+            margin-bottom: 5px;
+        }
+
+        .selector-block .form-label {
+            display: block;
+            color: var(--mute);
+            font-size: 14px;
+            margin-bottom: 6px;
+        }
+
+        .selector-select-row {
+            display: flex;
+            gap: 8px;
+            align-items: stretch;
+        }
+
+        .selector-select-row input {
+            flex: 1 1 auto;
+            min-width: 0;
+            height: 40px;
+            padding: 8px 12px;
+            border: 1px solid var(--hairline);
+            border-radius: 4px;
+            background: var(--surface-soft);
+            color: var(--ink);
+            font-family: var(--mono);
+            font-size: 16px;
+        }
+
+        .selector-select-row input:focus { outline: none; border-color: var(--ink); background: var(--canvas); }
+
+        .selector-select-row .btn {
+            flex: 0 0 auto;
+            width: auto;
+            margin-right: 0;
+            min-height: 40px;
+        }
+
+        .selector-details {
+            margin-top: 12px;
+            min-height: 150px;
+        }
+
+        .selected-batch-id {
+            color: var(--ink);
+            font-size: 17px;
+            font-weight: 700;
+            margin-bottom: 10px;
+            overflow-wrap: anywhere;
+        }
+
+        .batch-detail-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px 12px;
+            margin-bottom: 12px;
+        }
+
+        .batch-detail-grid div {
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
+            flex-wrap: wrap;
+            min-width: 0;
+            border-bottom: 1px solid var(--hairline);
+            padding-bottom: 4px;
+            font-size: 11px;
+        }
+
+        .batch-detail-grid span { color: var(--mute); }
+        .batch-detail-grid strong { color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
+
+        .selector-block .btn-primary { margin-top: 12px; }
     </style>
 </head>
 <body>
@@ -476,6 +565,6 @@
     </div>
 
     <div class="version-watermark">__APP_VERSION__</div>
-    <script src="/static/js/app.js?v=36"></script>
+    <script src="/static/js/app.js?v=38"></script>
 </body>
 </html>

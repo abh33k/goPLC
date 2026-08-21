@@ -73,7 +73,8 @@ type Engine struct {
 	// incompleteBatches caches the continue-batch candidates fetched from the
 	// IPC server when the line is cleared, so the HMI can offer the operator
 	// a pick list. Refreshed on every ClearLine; nil when none are on file.
-	incompleteBatches []types.IncompleteBatch
+	incompleteBatches   []types.IncompleteBatch
+	selectedResumeBatch *types.IncompleteBatch
 }
 
 // executeController drives the per-label print/apply/verify chains while the
@@ -401,7 +402,7 @@ func (e *Engine) ipcDispatcher() {
 			case ipcTaskVerify:
 				res = e.provider().VerifyLabel(t.plcID, t.code)
 			case ipcTaskApply:
-				res = e.provider().LabelApplied(t.plcID)
+				res = e.provider().LabelApplied(t.plcID, t.code)
 			}
 			select {
 			case e.ipcReplies <- ipcReply{kind: t.kind, res: res, boxID: t.boxID}:
@@ -436,10 +437,10 @@ func (e *Engine) postVerifyForBox(boxID int, code string) {
 	}
 }
 
-func (e *Engine) postApply() {
+func (e *Engine) postApply(labelCode string) {
 	select {
-	case e.ipcTasks <- ipcTask{kind: ipcTaskApply, plcID: e.ipcID()}:
-		log.Printf("PLC ASYNC → postApply %s", e.state.PLCID)
+	case e.ipcTasks <- ipcTask{kind: ipcTaskApply, plcID: e.ipcID(), code: labelCode}:
+		log.Printf("PLC ASYNC → postApply code=%s %s", labelCode, e.state.PLCID)
 	default:
 	}
 }
@@ -699,8 +700,8 @@ func (e *Engine) executeTick() {
 
 	scanEvents := c.Advance(time.Millisecond)
 
-	for range c.DrainAppliedEvents() {
-		e.postApply()
+	for _, applied := range c.DrainAppliedEvents() {
+		e.postApply(applied.LabelCode)
 	}
 
 	// Edge detection and fault latches.
@@ -860,44 +861,45 @@ func (e *Engine) panelSnapshot() map[string]interface{} {
 	defer e.mu.RUnlock()
 
 	data := map[string]interface{}{
-		"plcID":             e.state.PLCID,
-		"engineType":        string(e.engineType),
-		"operator":          e.state.Operator.Username,
-		"isLoggedIn":        e.state.Operator.IsLoggedIn,
-		"obd":               e.state.Batch.OBD,
-		"workstation":       e.state.Batch.Workstation,
-		"samplePrinted":     e.state.Batch.SamplePrinted,
-		"lineCleared":       e.state.Batch.LineCleared,
-		"mat":               e.state.Batch.Mat,
-		"lot":               e.state.Batch.Lot,
-		"quantity":          e.state.Batch.Quantity,
-		"quantityOriginal":  e.state.Batch.QuantityOriginal,
-		"resumed":           e.resumeActive,
-		"incompleteBatches": e.incompleteBatches,
-		"bcid":              e.state.Batch.BCID,
-		"clearID":           e.state.Batch.ClearID,
-		"labelsPrinted":     e.state.Batch.LabelsPrinted,
-		"labelsTotal":       e.state.Batch.LabelsTotal,
-		"quantityCompleted": e.state.QuantityCompleted,
-		"prepared":          e.state.Prepared,
-		"running":           e.state.Running,
-		"cycleTimeMs":       e.state.CycleTimeMs,
-		"elapsedTimeMs":     e.state.ElapsedTimeMs,
-		"fault":             e.faultType != "",
-		"faultType":         e.faultType,
-		"ipcConnected":      e.ipcConnected,
-		"labelsApplied":     e.stats.labelsApplied,
-		"labelsScanned":     e.stats.labelsScanned,
-		"labelsPassed":      e.stats.labelsPassed,
-		"labelsRejected":    e.stats.labelsRejected,
-		"autoFeed":          e.executeAutoFeed,
-		"feedIntervalMs":    e.feedIntervalMs,
-		"printSpeedMs":      e.printSpeedMs,
-		"digitalInputs":     e.io.Inputs,
-		"digitalOutputs":    e.io.Outputs,
-		"analogInputs":      e.analog.Inputs,
-		"lastUpdate":        e.state.LastUpdate,
-		"activeFaults":      e.activeFaults,
+		"plcID":               e.state.PLCID,
+		"engineType":          string(e.engineType),
+		"operator":            e.state.Operator.Username,
+		"isLoggedIn":          e.state.Operator.IsLoggedIn,
+		"obd":                 e.state.Batch.OBD,
+		"workstation":         e.state.Batch.Workstation,
+		"samplePrinted":       e.state.Batch.SamplePrinted,
+		"lineCleared":         e.state.Batch.LineCleared,
+		"mat":                 e.state.Batch.Mat,
+		"lot":                 e.state.Batch.Lot,
+		"quantity":            e.state.Batch.Quantity,
+		"quantityOriginal":    e.state.Batch.QuantityOriginal,
+		"resumed":             e.resumeActive,
+		"incompleteBatches":   e.incompleteBatches,
+		"selectedResumeBatch": e.selectedResumeBatch,
+		"bcid":                e.state.Batch.BCID,
+		"clearID":             e.state.Batch.ClearID,
+		"labelsPrinted":       e.state.Batch.LabelsPrinted,
+		"labelsTotal":         e.state.Batch.LabelsTotal,
+		"quantityCompleted":   e.state.QuantityCompleted,
+		"prepared":            e.state.Prepared,
+		"running":             e.state.Running,
+		"cycleTimeMs":         e.state.CycleTimeMs,
+		"elapsedTimeMs":       e.state.ElapsedTimeMs,
+		"fault":               e.faultType != "",
+		"faultType":           e.faultType,
+		"ipcConnected":        e.ipcConnected,
+		"labelsApplied":       e.stats.labelsApplied,
+		"labelsScanned":       e.stats.labelsScanned,
+		"labelsPassed":        e.stats.labelsPassed,
+		"labelsRejected":      e.stats.labelsRejected,
+		"autoFeed":            e.executeAutoFeed,
+		"feedIntervalMs":      e.feedIntervalMs,
+		"printSpeedMs":        e.printSpeedMs,
+		"digitalInputs":       e.io.Inputs,
+		"digitalOutputs":      e.io.Outputs,
+		"analogInputs":        e.analog.Inputs,
+		"lastUpdate":          e.state.LastUpdate,
+		"activeFaults":        e.activeFaults,
 	}
 	return data
 }
@@ -985,6 +987,13 @@ func (e *Engine) SelectOBD(obd, workstation string) error {
 // start. The line-clear gate has already been passed at this point.
 func (e *Engine) ResumeBatch(bcid string) error {
 	if bcid == "" {
+		e.mu.RLock()
+		if e.selectedResumeBatch != nil {
+			bcid = e.selectedResumeBatch.BCID
+		}
+		e.mu.RUnlock()
+	}
+	if bcid == "" {
 		return &PLCError{Code: 1025, Message: "Batch card ID is required"}
 	}
 
@@ -1029,19 +1038,42 @@ func (e *Engine) ResumeBatch(bcid string) error {
 	e.state.LastUpdate = time.Now()
 	e.resumeActive = true
 	e.incompleteBatches = nil
+	e.selectedResumeBatch = nil
 	e.mu.Unlock()
-
-	if err := e.sm.Transition(types.EventResumeBatch); err != nil {
-		return err
-	}
 
 	if m2 != nil {
 		e.mu.RLock()
 		batch := e.state.Batch
 		e.mu.RUnlock()
 		m2.SyncBatch(batch)
+		if err := m2.PrepareVerify(); err != nil {
+			return fmt.Errorf("failed to prepare M2 verify for resumed batch: %w", err)
+		}
 	}
 
+	if err := e.sm.Transition(types.EventResumeBatch); err != nil {
+		return err
+	}
+
+	e.notifyUpdate()
+	return nil
+}
+
+// SelectResumeBatch validates and loads one batch's ledger details for the
+// selector UI. It does not change machine state; ResumeBatch performs the
+// actual preparation after the operator presses Prepare Print.
+func (e *Engine) SelectResumeBatch(bcid string) error {
+	if bcid == "" {
+		return &PLCError{Code: 1025, Message: "Batch card ID is required"}
+	}
+	list := e.IPCIncompleteBatches(bcid)
+	if len(list) != 1 {
+		return &PLCError{Code: 1026, Message: "Incomplete batch not found"}
+	}
+	b := list[0]
+	e.mu.Lock()
+	e.selectedResumeBatch = &b
+	e.mu.Unlock()
 	e.notifyUpdate()
 	return nil
 }
@@ -1088,6 +1120,7 @@ func (e *Engine) ClearLine() error {
 		e.state.Batch.ClearID = clearID
 	}
 	e.state.LastUpdate = time.Now()
+	e.selectedResumeBatch = nil
 	e.mu.Unlock()
 
 	if err := e.sm.Transition(types.EventClearLine); err != nil {
@@ -1308,8 +1341,8 @@ func (e *Engine) EmergencyStop() error {
 		e.execute.active = false
 	}
 	if e.cell != nil {
-		for range e.cell.DrainAppliedEvents() {
-			e.postApply()
+		for _, applied := range e.cell.DrainAppliedEvents() {
+			e.postApply(applied.LabelCode)
 		}
 		e.cell.Reset()
 		e.cell.SetAutoFeed(true)

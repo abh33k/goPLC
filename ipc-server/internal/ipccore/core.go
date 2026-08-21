@@ -561,21 +561,30 @@ func (c *Core) ListIncompleteBatches(req Request) Result {
 	batches := []types.IncompleteBatch{}
 	if sess.OBD != "" {
 		root := bridge.LabelRoot()
-		entries, err := os.ReadDir(filepath.Join(root, sess.OBD))
-		if err == nil {
-			for _, e := range entries {
-				if !e.IsDir() {
-					continue
-				}
-				b := types.IncompleteBatch{BCID: e.Name()}
-				c.enrichBatchCard(root, sess.OBD, &b)
-				if b.Total > 0 && b.Remaining <= 0 {
-					continue
-				}
-				batches = append(batches, b)
+		bcids := []string{}
+		if req.BCID != "" {
+			if info, err := os.Stat(filepath.Join(root, sess.OBD, req.BCID)); err == nil && info.IsDir() {
+				bcids = append(bcids, req.BCID)
 			}
-			sort.Slice(batches, func(i, j int) bool { return batches[i].BCID < batches[j].BCID })
+		} else if entries, err := os.ReadDir(filepath.Join(root, sess.OBD)); err == nil {
+			for _, e := range entries {
+				if e.IsDir() {
+					bcids = append(bcids, e.Name())
+				}
+			}
 		}
+		for _, bcid := range bcids {
+			b := types.IncompleteBatch{BCID: bcid}
+			c.enrichBatchCard(root, sess.OBD, &b)
+			if b.Total > 0 && b.Remaining <= 0 {
+				continue
+			}
+			batches = append(batches, b)
+		}
+		sort.Slice(batches, func(i, j int) bool { return batches[i].BCID < batches[j].BCID })
+	}
+	if req.BCID != "" && len(batches) == 0 {
+		return resultFail(http.StatusNotFound, "incomplete batch not found: "+req.BCID)
 	}
 
 	ids := make([]string, len(batches))
@@ -583,13 +592,13 @@ func (c *Core) ListIncompleteBatches(req Request) Result {
 		ids[i] = b.BCID
 	}
 	audit.Record(audit.Input{
-		EventType: "INCOMPLETE_SCAN",
+		EventType: map[bool]string{true: "INCOMPLETE_DETAILS", false: "INCOMPLETE_SCAN"}[req.BCID != ""],
 		Source:    audit.PLC(req.PLCID),
 		Target:    "IPC",
 		Operator:  sess.Operator,
 		Endpoint:  "IPCIncompleteBatches",
 		Success:   true,
-		Details:   fmt.Sprintf("OBD=%s cards=%d %v", sess.OBD, len(batches), ids),
+		Details:   fmt.Sprintf("OBD=%s bcid=%s cards=%d %v", sess.OBD, req.BCID, len(batches), ids),
 	})
 	logx.Infof("ListIncompleteBatches: OBD=%s found=%d plcID=%s operator=%s", sess.OBD, len(batches), req.PLCID, sess.Operator)
 	return resultOK("incomplete batches listed", map[string]interface{}{"incompleteBatches": batches})
@@ -623,6 +632,9 @@ func (c *Core) enrichBatchCard(root, obd string, b *types.IncompleteBatch) {
 	for _, l := range ledger.Labels {
 		if len(l.Prints) > 0 {
 			b.Printed++
+		}
+		if len(l.Applied) > 0 {
+			b.Applied++
 		}
 		passed := false
 		for _, v := range l.Verified {
@@ -827,13 +839,15 @@ func (c *Core) LabelApplied(req Request) Result {
 	if sess.OBD == "" || sess.BCID == "" {
 		return resultFail(http.StatusBadRequest, "OBD and BCID required (prepare print first)")
 	}
+	if req.BC2D == "" {
+		return resultFail(http.StatusBadRequest, "label code required")
+	}
 
-	code, err := verification.New(bridge.LabelRoot()).ApplyNext(sess.BCID, sess.OBD)
-	if err != nil {
+	if err := verification.New(bridge.LabelRoot()).ApplyCode(sess.BCID, sess.OBD, req.BC2D); err != nil {
 		return resultFail(http.StatusOK, err.Error())
 	}
-	logx.Infof("LabelApplied: code=%s BCID=%s OBD=%s plcID=%s", code, sess.BCID, sess.OBD, req.PLCID)
-	return resultOK("label apply recorded", map[string]interface{}{"labelCode": code})
+	logx.Infof("LabelApplied: code=%s BCID=%s OBD=%s plcID=%s", req.BC2D, sess.BCID, sess.OBD, req.PLCID)
+	return resultOK("label apply recorded", map[string]interface{}{"labelCode": req.BC2D})
 }
 
 func (c *Core) VerifyLabel(req Request) Result {

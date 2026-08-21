@@ -34,21 +34,21 @@ func (cw *connWriter) WriteMessage(msgType int, data []byte) error {
 // "event" (fault changes, pushed immediately), or "restart" (a PLC restart
 // just occurred; clients should reset to IDLE).
 type UpdateMessage struct {
-	Type string        `json:"type"`
+	Type string       `json:"type"`
 	PLC1 *PLCResponse `json:"PLC1,omitempty"`
 	PLC2 *PLCResponse `json:"PLC2,omitempty"`
 }
 
 type Server struct {
-	mgr           *manager.Manager
-	port          int
-	webRoot       string
-	clients       map[*connWriter]bool
-	upgrader      websocket.Upgrader
-	mu            sync.RWMutex
-	stopChan      chan struct{}
-	evtMu         sync.Mutex
-	faultSignals  map[string]string
+	mgr          *manager.Manager
+	port         int
+	webRoot      string
+	clients      map[*connWriter]bool
+	upgrader     websocket.Upgrader
+	mu           sync.RWMutex
+	stopChan     chan struct{}
+	evtMu        sync.Mutex
+	faultSignals map[string]string
 }
 
 type HMIMessage struct {
@@ -79,7 +79,7 @@ func NewServer(mgr *manager.Manager, port int, webRoot string) *Server {
 				return true
 			},
 		},
-		stopChan: make(chan struct{}),
+		stopChan:     make(chan struct{}),
 		faultSignals: make(map[string]string),
 	}
 }
@@ -369,6 +369,10 @@ func (s *Server) processAction(msg HMIMessage) PLCResponse {
 	case "resumeBatch":
 		bcid, _ := msg.Data["bcid"].(string)
 		err = eng.ResumeBatch(bcid)
+
+	case "selectResumeBatch":
+		bcid, _ := msg.Data["bcid"].(string)
+		err = eng.SelectResumeBatch(bcid)
 
 	case "printSample":
 		err = eng.PrintSample()
