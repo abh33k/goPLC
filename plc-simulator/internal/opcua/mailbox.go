@@ -1,6 +1,7 @@
 package opcua
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
 	"sort"
@@ -10,12 +11,22 @@ import (
 
 	"github.com/abheek/goPLC/plc-simulator/internal/engine"
 	"github.com/abheek/goPLC/shared/mailbox"
+	"github.com/abheek/goPLC/shared/types"
 )
 
 const (
 	mailPollInterval = 25 * time.Millisecond
 	mailTimeout      = 5 * time.Second
+
+	// minStrobeGap gives the IPC client's UA subscription time to observe the
+	// falling edge before the next strobe raise. The operator-like interval
+	// avoids coalescing consecutive requests into one edge.
+	minStrobeGap = 700 * time.Millisecond
 )
+
+// lastStrobeClear is read/written only while a MailboxIPC mutex is held
+// (roundTrip serializes all ops per process).
+var lastStrobeClear time.Time
 
 // MailboxIPC is an engine.IPCProvider that issues requests through the
 // simulated PLC's OPC UA mailbox (shared/mailbox tags). Every engine IPC
@@ -77,10 +88,16 @@ func (m *MailboxIPC) roundTrip(srv *Server, code uint16, args map[string]interfa
 	log.Printf("IPC [%s] mailbox REQ  -> opcode=%d(%s) seq=%d params=%s",
 		plcID, code, opcodeName(code), m.seq, formatParams(args))
 
+	if wait := minStrobeGap - time.Since(lastStrobeClear); wait > 0 {
+		time.Sleep(wait)
+	}
 	if err := srv.SetTag(mailbox.ReqStrobe, true); err != nil {
 		return engine.IPCResult{Success: false, Message: err.Error()}
 	}
-	defer func() { _ = srv.SetTag(mailbox.ReqStrobe, false) }()
+	defer func() {
+		_ = srv.SetTag(mailbox.ReqStrobe, false)
+		lastStrobeClear = time.Now()
+	}()
 	log.Printf("IPC [%s] mailbox STROBE -> seq=%d raised, awaiting IPC client", plcID, m.seq)
 
 	deadline := time.Now().Add(mailTimeout)
@@ -121,6 +138,8 @@ func opcodeName(code uint16) string {
 		mailbox.OpVerifyLabel:           "VerifyLabel",
 		mailbox.OpCompleteBatch:         "CompleteBatch",
 		mailbox.OpAcknowledgeCompletion: "AcknowledgeCompletion",
+		mailbox.OpResumeBatch:           "ResumeBatch",
+		mailbox.OpIncompleteBatches:     "IncompleteBatches",
 	}
 	if n, ok := names[code]; ok {
 		return n
@@ -170,6 +189,26 @@ func responseData(srv *Server) map[string]interface{} {
 	}
 	if v, ok := srv.GetTag(mailbox.RespComplete); ok {
 		data["complete"] = asBool(v)
+	}
+	if v, ok := srv.GetTag(mailbox.RespOBD); ok && asString(v) != "" {
+		data["obd"] = asString(v)
+	}
+	if v, ok := srv.GetTag(mailbox.RespMAT); ok && asString(v) != "" {
+		data["mat"] = asString(v)
+	}
+	if v, ok := srv.GetTag(mailbox.RespLOT); ok && asString(v) != "" {
+		data["lot"] = asString(v)
+	}
+	if v, ok := srv.GetTag(mailbox.RespQty); ok {
+		data["quantity"] = int(asInt32(v))
+	}
+	if v, ok := srv.GetTag(mailbox.RespPayload); ok {
+		if s := asString(v); s != "" {
+			var list []types.IncompleteBatch
+			if json.Unmarshal([]byte(s), &list) == nil {
+				data["incompleteBatches"] = list
+			}
+		}
 	}
 	return data
 }
@@ -280,6 +319,29 @@ func (m *MailboxIPC) AcknowledgeCompletion(plcID string) engine.IPCResult {
 	return m.roundTrip(srv, mailbox.OpAcknowledgeCompletion, nil)
 }
 
+// ResumeBatch routes the typed batch card ID through the OPC UA mailbox
+// (opcode 13). The IPC server validates the batch against the session's
+// selected OBD and seeds the session.
+func (m *MailboxIPC) ResumeBatch(plcID, bcid string) engine.IPCResult {
+	srv, err := m.serverFor(plcID)
+	if err != nil {
+		return engine.IPCResult{Success: false, Message: err.Error()}
+	}
+	return m.roundTrip(srv, mailbox.OpResumeBatch, map[string]interface{}{
+		mailbox.ReqBCID: bcid,
+	})
+}
+
+// IncompleteBatches lists continue-batch candidates for the session's OBD via
+// mailbox opcode 14. The list travels as a JSON payload string.
+func (m *MailboxIPC) IncompleteBatches(plcID string) engine.IPCResult {
+	srv, err := m.serverFor(plcID)
+	if err != nil {
+		return engine.IPCResult{Success: false, Message: err.Error()}
+	}
+	return m.roundTrip(srv, mailbox.OpIncompleteBatches, nil)
+}
+
 // --- typed value helpers (mailbox nodes hold typed Go values) ---
 
 func asString(v interface{}) string {
@@ -297,6 +359,13 @@ func asBool(v interface{}) bool {
 func asUint32(v interface{}) uint32 {
 	if n, ok := toUint64(v); ok {
 		return uint32(n)
+	}
+	return 0
+}
+
+func asInt32(v interface{}) int32 {
+	if n, ok := toInt64(v); ok {
+		return int32(n)
 	}
 	return 0
 }

@@ -3,8 +3,10 @@ let reconnectAttempts = 0;
 const maxReconnectAttempts = 10;
 let plcData = { PLC1: null, PLC2: null };
 let prevState = { PLC1: '', PLC2: '' };
+let prevIncompleteSig = '';
 let lastCellData = null;
 let selectedStation = '51';
+let m1Incomplete = [];
 let pendingPrintCallback = false;
 let autoFeedEnabled = false;
 let statusTimers = { m1: null, m2: null };
@@ -201,7 +203,9 @@ function handlePLCUpdate(data) {
         seedDeviceFaults('PLC1', d.activeFaults || {});
         const renderData = Object.assign({}, d, lastCellData ? { cell: lastCellData } : {});
         const resp = { state: data.PLC1.state, data: renderData };
-        const changed = data.PLC1.state !== prevState.PLC1;
+        const incSig = (renderData.incompleteBatches || []).map(b => b.bcid).join(',');
+        const changed = data.PLC1.state !== prevState.PLC1 || incSig !== prevIncompleteSig;
+        prevIncompleteSig = incSig;
         plcData.PLC1 = data.PLC1;
         if (changed) {
             prevState.PLC1 = data.PLC1.state;
@@ -261,6 +265,7 @@ function handleFaultEvent(data) {
 function handleRestart() {
     plcData = { PLC1: null, PLC2: null };
     prevState = { PLC1: '', PLC2: '' };
+    prevIncompleteSig = '';
     lastCellData = null;
     deviceFaults = { PLC1: {}, PLC2: {} };
     deviceFaultsInitialized = false;
@@ -472,16 +477,37 @@ function renderM1Screen(state, d) {
             msg.innerHTML = 'Sample confirmed. Confirm the line has been cleared of old labels.';
             msg.className = 'panel-message info';
             break;
-        case 'LINE_CLEARED':
+        case 'LINE_CLEARED': {
+            const incomplete = Array.isArray(d.incompleteBatches) ? d.incompleteBatches : [];
+            let continueSection = '';
+            if (incomplete.length > 0) {
+                m1Incomplete = incomplete;
+                const options = incomplete.map(b =>
+                    `<option value="${b.bcid}" ${b.bcid === incomplete[0].bcid ? 'selected' : ''}>${b.bcid}</option>`).join('');
+                continueSection = `
+                    <h3 style="color: ${color}">CONTINUE INCOMPLETE BATCH</h3>
+                    <div class="form-group"><label>Batch Card</label>
+                        <select id="m1-resume-bcid" onchange="m1ResumePreview()">${options}</select>
+                    </div>
+                    <div class="batch-summary" id="m1-resume-details"></div>
+                    <button class="btn btn-primary" onclick="m1ResumeBatch()">Resume Batch</button>
+                    <h3 style="color: ${color};margin-top:18px">PROCESS NEW BATCH</h3>`;
+            }
             main.innerHTML = `
-                <h3 style="color: ${color}">PREPARE PRINT</h3>
+                ${continueSection}
                 <div class="form-group"><label>MAT (Material Code)</label><input type="text" id="m1-mat" maxlength="50" placeholder="Enter material code"></div>
                 <div class="form-group"><label>LOT (Batch Code)</label><input type="text" id="m1-lot" maxlength="50" placeholder="Enter batch code"></div>
                 <div class="form-group"><label>Quantity</label><input type="number" id="m1-qty" min="1" placeholder="Number of labels"></div>
                 <button class="btn btn-primary" onclick="m1PreparePrint()">Prepare Print</button>`;
-            msg.innerHTML = '';
-            msg.className = 'panel-message';
+            if (incomplete.length > 0) {
+                m1ResumePreview();
+                msg.innerHTML = 'Line cleared. Continue an incomplete batch or prepare a new one.';
+            } else {
+                msg.innerHTML = '';
+            }
+            msg.className = 'panel-message info';
             break;
+        }
         case 'PREPARED':
             main.innerHTML = `
                 <h3 style="color: ${color}">READY TO RUN</h3>
@@ -552,10 +578,15 @@ function renderM1Variables(state, d) {
         { label: 'Workstation', value: d.workstation || '[TBC]' },
         { label: 'MAT', value: d.mat || '[TBC]' },
         { label: 'LOT', value: d.lot || '[TBC]' },
-        { label: 'QTY', value: d.quantity > 0 ? `${d.quantity}` : '[TBC]' },
+        { label: 'QTY', value: d.quantity > 0 ? `${d.quantity}` : '[TBC]' }
+    ];
+    if (d.quantityOriginal > 0 && d.quantityOriginal !== d.quantity) {
+        rows.push({ label: 'Original QTY', value: `${d.quantityOriginal}` });
+    }
+    rows.push(
         { label: 'BatchCard', value: d.bcid || '[TBC]' },
         { label: 'ClearID', value: d.clearID || '[TBC]' }
-    ];
+    );
     vars.innerHTML = rows.map(i =>
         `<div class="var-row"><span class="var-label">${i.label}</span><span class="var-value ${i.value === '[TBC]' ? 'inactive' : 'active'}">${i.value}</span></div>`
     ).join('');
@@ -743,6 +774,27 @@ function selectStation(btn, val) {
     btn.classList.add('active');
 }
 
+function m1ResumePreview() {
+    const sel = document.getElementById('m1-resume-bcid');
+    const box = document.getElementById('m1-resume-details');
+    if (!sel || !box) return;
+    const b = (m1Incomplete || []).find(x => x.bcid === sel.value);
+    if (!b) { box.innerHTML = ''; return; }
+    box.innerHTML = `
+        <div class="var-row"><span class="var-label">Material</span><span class="var-value">${b.mat || '[TBC]'}</span></div>
+        <div class="var-row"><span class="var-label">Lot</span><span class="var-value">${b.lot || '[TBC]'}</span></div>
+        <div class="var-row"><span class="var-label">Total</span><span class="var-value">${b.total}</span></div>
+        <div class="var-row"><span class="var-label">Printed</span><span class="var-value">${b.printed}</span></div>
+        <div class="var-row"><span class="var-label">Verified</span><span class="var-value">${b.verified}</span></div>
+        <div class="var-row"><span class="var-label">To Print</span><span class="var-value">${b.remaining}</span></div>`;
+}
+
+function m1ResumeBatch() {
+    const bcid = document.getElementById('m1-resume-bcid').value;
+    if (!bcid) { showStatus('PLC1', 'Select a batch card', 'error'); return; }
+    sendAction('PLC1', 'resumeBatch', { bcid });
+}
+
 function m1PrintSample() {
     sendAction('PLC1', 'printSample');
     pendingPrintCallback = true;
@@ -817,7 +869,13 @@ function m1ResetError() {
 }
 
 function m1PreparePrint() {
-    const mat = document.getElementById('m1-mat').value;
+    const matEl = document.getElementById('m1-mat');
+    if (!matEl) {
+        // Resumed batch: values are already loaded engine-side.
+        sendAction('PLC1', 'preparePrint', {});
+        return;
+    }
+    const mat = matEl.value;
     const lot = document.getElementById('m1-lot').value;
     const qty = document.getElementById('m1-qty').value;
     if (!mat) { showStatus('PLC1', 'Enter Material Code (MAT)', 'error'); return; }

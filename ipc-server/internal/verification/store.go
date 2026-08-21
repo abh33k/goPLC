@@ -64,6 +64,9 @@ func New(root string) *Store {
 	return &Store{root: root}
 }
 
+// Prepare seeds the ledger for a batch. An existing ledger for the same BCID
+// is merged rather than overwritten, so re-preparing a resumed batch keeps
+// every print/apply/verify record already on disk.
 func (s *Store) Prepare(bcid, obd, mat, lot string, codes []string) error {
 	if bcid == "" || obd == "" {
 		return fmt.Errorf("BCID and OBD are required")
@@ -75,13 +78,29 @@ func (s *Store) Prepare(bcid, obd, mat, lot string, codes []string) error {
 	mu.Lock()
 	defer mu.Unlock()
 	now := time.Now()
+
+	previous := make(map[string]LabelRecord)
+	createdAt := now
+	if existing, err := s.readLedgerLocked(bcid, obd); err == nil {
+		createdAt = existing.CreatedAt
+		for _, l := range existing.Labels {
+			previous[l.LabelCode] = l
+		}
+	}
+
 	labels := make([]LabelRecord, len(codes))
 	for i, code := range codes {
-		labels[i] = LabelRecord{Seq: i + 1, LabelCode: code}
+		if p, ok := previous[code]; ok {
+			labels[i] = p
+			labels[i].Seq = i + 1
+		} else {
+			labels[i] = LabelRecord{Seq: i + 1, LabelCode: code}
+		}
 	}
+
 	ledger := Ledger{
 		BCID: bcid, OBD: obd, MAT: mat, LOT: lot,
-		Labels: labels, CreatedAt: now, UpdatedAt: now,
+		Labels: labels, CreatedAt: createdAt, UpdatedAt: now,
 	}
 	return s.writeLedgerLocked(ledger)
 }
@@ -160,9 +179,11 @@ func (s *Store) TrackPrint(bcid, obd string, seq int) error {
 
 // ApplyNext records the application of the first printed-not-applied label and
 // returns its code. The single robot arm applies labels in print order, so the
-// next label to be pasted is always the earliest sequence that has been printed
-// but not yet applied. This is correct under pipelining where the print of
-// label N+1 completes before label N is pasted.
+// next label to be pasted is always the earliest sequence that still owes an
+// application: one per print. A re-printed label (resumed batch or fault
+// reprint) therefore becomes applicable again without resetting its history.
+// This is correct under pipelining where the print of label N+1 completes
+// before label N is pasted.
 func (s *Store) ApplyNext(bcid, obd string) (string, error) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -174,7 +195,8 @@ func (s *Store) ApplyNext(bcid, obd string) (string, error) {
 
 	now := time.Now()
 	for i := range ledger.Labels {
-		if len(ledger.Labels[i].Prints) == 0 || len(ledger.Labels[i].Applied) > 0 {
+		if len(ledger.Labels[i].Prints) == 0 ||
+			len(ledger.Labels[i].Applied) >= len(ledger.Labels[i].Prints) {
 			continue
 		}
 		ledger.Labels[i].Applied = append(ledger.Labels[i].Applied, now)

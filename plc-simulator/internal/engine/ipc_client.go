@@ -34,6 +34,8 @@ type IPCProvider interface {
 	PrintRequest(plcID string, flag int) IPCResult
 	LabelApplied(plcID string) IPCResult
 	AcknowledgeCompletion(plcID string) IPCResult
+	ResumeBatch(plcID, bcid string) IPCResult
+	IncompleteBatches(plcID string) IPCResult
 }
 
 var ipc IPCProvider = &httpIPC{}
@@ -181,6 +183,14 @@ func (c *httpIPC) AcknowledgeCompletion(plcID string) IPCResult {
 	return c.call("/ipc/IPCAcknowledgeCompletion", map[string]interface{}{"PLCID": plcID})
 }
 
+func (c *httpIPC) ResumeBatch(plcID, bcid string) IPCResult {
+	return c.call("/ipc/IPCResumeBatch", map[string]interface{}{"PLCID": plcID, "BCID": bcid})
+}
+
+func (c *httpIPC) IncompleteBatches(plcID string) IPCResult {
+	return c.call("/ipc/IPCIncompleteBatches", map[string]interface{}{"PLCID": plcID})
+}
+
 // --- Engine wrappers (replaced ipc_sim.go) ---
 
 // ipcAllowed returns false when an IPC connection fault is active, causing all
@@ -270,4 +280,35 @@ func (e *Engine) IPCPrintRequest(flag int) IPCResult {
 		return IPCResult{Success: false, Message: "IPC connection fault"}
 	}
 	return e.provider().PrintRequest(e.ipcID(), flag)
+}
+
+func (e *Engine) IPCResumeBatch(bcid string) IPCResult {
+	if !e.ipcAllowed() {
+		return IPCResult{Success: false, Message: "IPC connection fault"}
+	}
+	return e.provider().ResumeBatch(e.ipcID(), bcid)
+}
+
+// IPCListIncompleteBatches fetches the continue-batch candidates for the
+// session's selected OBD. Best-effort: an unavailable IPC simply yields an
+// empty list so the HMI hides the continue section.
+func (e *Engine) IPCListIncompleteBatches() []types.IncompleteBatch {
+	if !e.ipcAllowed() {
+		return nil
+	}
+	res := e.provider().IncompleteBatches(e.ipcID())
+	raw, ok := res.Data["incompleteBatches"]
+	if !ok {
+		return nil
+	}
+	switch v := raw.(type) {
+	case []types.IncompleteBatch:
+		return v
+	case string:
+		var list []types.IncompleteBatch
+		if json.Unmarshal([]byte(v), &list) == nil {
+			return list
+		}
+	}
+	return nil
 }

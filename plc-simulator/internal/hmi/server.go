@@ -5,13 +5,16 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/abheek/goPLC/plc-simulator/internal/manager"
 	"github.com/abheek/goPLC/shared/types"
+	"github.com/abheek/goPLC/shared/version"
 	"github.com/gorilla/websocket"
 )
 
@@ -125,7 +128,13 @@ func (s *Server) Stop() {
 
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	indexFile := filepath.Join(s.webRoot, "plc-simulator", "web", "static", "index.html")
-	http.ServeFile(w, r, indexFile)
+	data, err := os.ReadFile(indexFile)
+	if err != nil {
+		http.Error(w, "index unavailable", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write([]byte(strings.ReplaceAll(string(data), "__APP_VERSION__", version.String())))
 }
 
 func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
@@ -356,6 +365,10 @@ func (s *Server) processAction(msg HMIMessage) PLCResponse {
 		obd, _ := msg.Data["obd"].(string)
 		workstation, _ := msg.Data["workstation"].(string)
 		err = eng.SelectOBD(obd, workstation)
+
+	case "resumeBatch":
+		bcid, _ := msg.Data["bcid"].(string)
+		err = eng.ResumeBatch(bcid)
 
 	case "printSample":
 		err = eng.PrintSample()

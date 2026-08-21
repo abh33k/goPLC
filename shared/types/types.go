@@ -54,6 +54,7 @@ const (
 	EventAcknowledgeCompletion Event = 11
 	EventEmergencyStop         Event = 12
 	EventResetSystem           Event = 13
+	EventResumeBatch           Event = 14
 )
 
 var EventNames = map[Event]string{
@@ -71,6 +72,7 @@ var EventNames = map[Event]string{
 	EventAcknowledgeCompletion: "AcknowledgeCompletion",
 	EventEmergencyStop:         "EmergencyStop",
 	EventResetSystem:           "ResetSystem",
+	EventResumeBatch:           "ResumeBatch",
 }
 
 func (e Event) String() string {
@@ -96,10 +98,28 @@ type Batch struct {
 	Mat           string `json:"mat"`
 	Lot           string `json:"lot"`
 	Quantity      int32  `json:"quantity"`
-	BCID          string `json:"bcid"`
-	ClearID       string `json:"clearID"`
-	LabelsPrinted int32  `json:"labelsPrinted"`
-	LabelsTotal   int32  `json:"labelsTotal"`
+	BCID            string `json:"bcid"`
+	ClearID         string `json:"clearID"`
+	LabelsPrinted   int32  `json:"labelsPrinted"`
+	LabelsTotal     int32  `json:"labelsTotal"`
+	// QuantityOriginal is the manifest total for a resumed batch; zero for
+	// fresh batches. Display only — the cycle target stays Quantity.
+	QuantityOriginal int32 `json:"quantityOriginal,omitempty"`
+}
+
+// IncompleteBatch summarizes an on-disk batch that still has unverified
+// labels, offered to the operator as a continue-batch candidate after line
+// clearance. Remaining is what a resumed cycle will actually print: the
+// earliest-unverified labels, including reprints of printed-but-unverified
+// leftovers.
+type IncompleteBatch struct {
+	BCID      string `json:"bcid"`
+	MAT       string `json:"mat"`
+	LOT       string `json:"lot"`
+	Total     int    `json:"total"`
+	Printed   int    `json:"printed"`
+	Verified  int    `json:"verified"`
+	Remaining int    `json:"remaining"`
 }
 
 // PLCState represents the complete state of a PLC
@@ -158,6 +178,7 @@ func (s *PLCState) GetSnapshot() map[string]interface{} {
 		"clearID":           s.Batch.ClearID,
 		"labelsPrinted":     s.Batch.LabelsPrinted,
 		"labelsTotal":       s.Batch.LabelsTotal,
+		"quantityOriginal":  s.Batch.QuantityOriginal,
 		"quantityCompleted": s.QuantityCompleted,
 		"prepared":          s.Prepared,
 		"running":           s.Running,

@@ -364,6 +364,18 @@
             .header-tools { flex-direction: column-reverse; align-items: flex-end; gap: 8px; }
             .system-controls { flex-wrap: wrap; justify-content: flex-end; }
         }
+
+        .version-watermark {
+            position: fixed;
+            right: 10px;
+            bottom: 8px;
+            font-size: 11px;
+            letter-spacing: 0.04em;
+            color: var(--ink);
+            opacity: 0.35;
+            pointer-events: none;
+            z-index: 9999;
+        }
     </style>
 </head>
 <body>
@@ -463,6 +475,7 @@
 
     </div>
 
-    <script src="/static/js/app.js?v=33"></script>
+    <div class="version-watermark">__APP_VERSION__</div>
+    <script src="/static/js/app.js?v=36"></script>
 </body>
 </html>

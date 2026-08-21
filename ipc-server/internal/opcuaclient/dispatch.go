@@ -2,6 +2,7 @@ package opcuaclient
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -36,6 +37,8 @@ func (c *connection) buildRequest(code uint16, vals map[string]interface{}) ipcc
 		req.Flag = int(asInt16(vals[mailbox.ReqFlag]))
 	case mailbox.OpVerifyLabel:
 		req.BC2D = tagString(vals, mailbox.ReqBC2D)
+	case mailbox.OpResumeBatch:
+		req.BCID = tagString(vals, mailbox.ReqBCID)
 	case mailbox.OpCompleteBatch:
 		req.OBD = tagString(vals, mailbox.ReqOBD)
 		req.BCID = tagString(vals, mailbox.ReqBCID)
@@ -76,6 +79,10 @@ func (c *connection) dispatchCore(req ipccore.Request, code uint16) ipccore.Resu
 		return c.core.LabelApplied(req)
 	case mailbox.OpVerifyLabel:
 		return c.core.VerifyLabel(req)
+	case mailbox.OpResumeBatch:
+		return c.core.ResumeBatch(req)
+	case mailbox.OpIncompleteBatches:
+		return c.core.ListIncompleteBatches(req)
 	case mailbox.OpCompleteBatch:
 		return c.core.CompleteBatch(req)
 	case mailbox.OpAcknowledgeCompletion:
@@ -90,7 +97,7 @@ func (c *connection) dispatchCore(req ipccore.Request, code uint16) ipccore.Resu
 }
 
 func mailboxEndpoint(code uint16) string {
-	names := map[uint16]string{mailbox.OpLogin: "IPCLogin", mailbox.OpLogout: "IPCLogout", mailbox.OpAcknowledgeCompletion: "IPCAcknowledgeCompletion", mailbox.OpSelectOBD: "IPCSelectOBD", mailbox.OpPrintSample: "IPCPrintSample", mailbox.OpConfirmSample: "IPCConfirmSample", mailbox.OpClearLine: "IPCClearLine", mailbox.OpPreparePrint: "IPCPreparePrint", mailbox.OpPrintRequest: "IPCPrintRequest", mailbox.OpLabelApplied: "IPCLabelApplied", mailbox.OpVerifyLabel: "IPCVerifyLabel", mailbox.OpCompleteBatch: "IPCCompleteBatch"}
+	names := map[uint16]string{mailbox.OpLogin: "IPCLogin", mailbox.OpLogout: "IPCLogout", mailbox.OpAcknowledgeCompletion: "IPCAcknowledgeCompletion", mailbox.OpSelectOBD: "IPCSelectOBD", mailbox.OpPrintSample: "IPCPrintSample", mailbox.OpConfirmSample: "IPCConfirmSample", mailbox.OpClearLine: "IPCClearLine", mailbox.OpPreparePrint: "IPCPreparePrint", mailbox.OpPrintRequest: "IPCPrintRequest", mailbox.OpLabelApplied: "IPCLabelApplied", mailbox.OpVerifyLabel: "IPCVerifyLabel", mailbox.OpResumeBatch: "IPCResumeBatch", mailbox.OpIncompleteBatches: "IPCIncompleteBatches", mailbox.OpCompleteBatch: "IPCCompleteBatch"}
 	if name, ok := names[code]; ok {
 		return name
 	}
@@ -125,6 +132,18 @@ func (c *connection) writeResponse(ctx context.Context, seq uint32, res ipccore.
 			values[mailbox.RespBCID] = fmt.Sprint(v)
 		case "clear_id":
 			values[mailbox.RespClearID] = fmt.Sprint(v)
+		case "obd":
+			values[mailbox.RespOBD] = fmt.Sprint(v)
+		case "mat":
+			values[mailbox.RespMAT] = fmt.Sprint(v)
+		case "lot":
+			values[mailbox.RespLOT] = fmt.Sprint(v)
+		case "quantity":
+			values[mailbox.RespQty] = asInt32(v)
+		case "incompleteBatches":
+			if b, err := json.Marshal(v); err == nil {
+				values[mailbox.RespPayload] = string(b)
+			}
 		case "labelCode":
 			values[mailbox.RespLabelCode] = fmt.Sprint(v)
 		case "seq":
