@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"strings"
 
 	"github.com/abheek/goPLC/ipc-server/internal/logx"
+	"github.com/abheek/goPLC/shared/version"
 )
 
 //go:embed static
@@ -34,7 +36,7 @@ func Dashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Write(data)
+	_, _ = w.Write([]byte(strings.ReplaceAll(string(data), "__APP_VERSION__", version.String())))
 }
 
 func Static(w http.ResponseWriter, r *http.Request) {

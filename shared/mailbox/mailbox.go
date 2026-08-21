@@ -57,6 +57,11 @@ const (
 	RespLabelsPrinted = "Resp_LabelsPrinted"
 	RespLabelsTotal   = "Resp_LabelsTotal"
 	RespComplete      = "Resp_Complete"
+	RespOBD           = "Resp_OBD"
+	RespMAT           = "Resp_MAT"
+	RespLOT           = "Resp_LOT"
+	RespQty           = "Resp_Qty"
+	RespPayload       = "Resp_Payload"
 )
 
 // IPC-owned state tags — IPC client writes, PLC reads.
@@ -104,6 +109,8 @@ const (
 	OpVerifyLabel           uint16 = 10
 	OpCompleteBatch         uint16 = 11
 	OpAcknowledgeCompletion uint16 = 12
+	OpResumeBatch           uint16 = 13
+	OpIncompleteBatches     uint16 = 14
 )
 
 // Error codes (Resp_Code).
@@ -151,6 +158,11 @@ var tagDefs = []TagDef{
 	{RespLabelsPrinted, TypeUint32, 0},
 	{RespLabelsTotal, TypeUint32, 0},
 	{RespComplete, TypeBool, 0},
+	{RespOBD, TypeString, 32},
+	{RespMAT, TypeString, 16},
+	{RespLOT, TypeString, 16},
+	{RespQty, TypeInt32, 0},
+	{RespPayload, TypeString, 2048},
 
 	{StOperator, TypeString, 32},
 	{StWorkstation, TypeString, 8},

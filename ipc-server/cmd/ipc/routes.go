@@ -19,6 +19,8 @@ func newMux() *http.ServeMux {
 	mux.Handle("/ipc/IPCConfirmSample", auditIPC(http.HandlerFunc(handlers.ConfirmSample)))
 	mux.Handle("/ipc/IPCClearLine", auditIPC(http.HandlerFunc(handlers.ClearLine)))
 	mux.Handle("/ipc/IPCPreparePrint", auditIPC(http.HandlerFunc(handlers.PreparePrint)))
+	mux.Handle("/ipc/IPCResumeBatch", auditIPC(http.HandlerFunc(handlers.ResumeBatch)))
+	mux.Handle("/ipc/IPCIncompleteBatches", auditIPC(http.HandlerFunc(handlers.IncompleteBatches)))
 	mux.Handle("/ipc/IPCVerifyLabel", auditIPC(http.HandlerFunc(handlers.VerifyLabel)))
 	mux.Handle("/ipc/IPCLabelApplied", auditIPC(http.HandlerFunc(handlers.LabelApplied)))
 	mux.Handle("/ipc/IPCPrintRequest", auditIPC(http.HandlerFunc(handlers.PrintRequest)))

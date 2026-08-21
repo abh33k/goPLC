@@ -95,6 +95,7 @@ func (s *Server) dispatchPrintRequest(args map[string]interface{}) (bool, string
 func (s *Server) dispatchLabelApplied(args map[string]interface{}) (bool, string, string, ipccore.Request, ipccore.Result) {
 	req := ipccore.Request{
 		PLCID: asString(args, "plcid", "plcID", "plc_id"),
+		BC2D:  argString(args, "bc2d"),
 	}
 	res := core.LabelApplied(req)
 	succ, msg := buildResult(res)

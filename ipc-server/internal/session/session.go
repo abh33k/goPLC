@@ -20,8 +20,11 @@ type Session struct {
 	SampleConfirmed bool
 	LabelsPrinted   int
 	BatchComplete   bool
-	LoginAt         time.Time
-	LastSeen        time.Time
+	// Resumed marks a batch re-entered by BCID via IPCResumeBatch; it enables
+	// reprint semantics in PrintRequest for labels printed but never verified.
+	Resumed  bool
+	LoginAt  time.Time
+	LastSeen time.Time
 }
 
 var (

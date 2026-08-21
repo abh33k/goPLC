@@ -106,3 +106,15 @@ body { font-family: var(--font); background: var(--canvas); color: var(--ink); d
 .audit-status-fail { background: #fff1f0; color: var(--error); }
 @media (max-width: 900px) { .landing-container { flex-direction: column; } .login-panel { width: 100%; } }
 @media (max-width: 700px) { .audit-container { margin: 10px; } .audit-toolbar { align-items: stretch; } .audit-toolbar button { flex: 1; } .audit-table { min-width: 900px; } }
+
+.version-watermark {
+  position: fixed;
+  right: 10px;
+  bottom: 8px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--ink, #201d1d);
+  opacity: 0.35;
+  pointer-events: none;
+  z-index: 9999;
+}

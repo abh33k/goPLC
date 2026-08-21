@@ -33,6 +33,11 @@ func NewStateMachine() *StateMachine {
 		transitions: []Transition{
 			{From: types.IDLE, To: types.LOGGED_IN, Event: types.EventLogin},
 			{From: types.LOGGED_IN, To: types.OBD_SELECTED, Event: types.EventSelectOBD},
+			// Completing an incomplete batch skips sample print/confirm (the
+			// batch was already prepared once) but keeps the line-clear gate:
+			// the operator chooses continue-vs-new after clearing the line,
+			// and a resumed batch carries its own prepare step.
+			{From: types.LINE_CLEARED, To: types.PREPARED, Event: types.EventResumeBatch},
 			{From: types.OBD_SELECTED, To: types.SAMPLE_CONFIRMED, Event: types.EventConfirmSample},
 			{From: types.SAMPLE_CONFIRMED, To: types.LINE_CLEARED, Event: types.EventClearLine},
 			{From: types.LINE_CLEARED, To: types.PREPARED, Event: types.EventPreparePrint},

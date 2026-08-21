@@ -7,11 +7,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/abheek/goPLC/ipc-server/internal/audit"
 	"github.com/abheek/goPLC/ipc-server/internal/batches"
 	"github.com/abheek/goPLC/ipc-server/internal/bridge"
 	"github.com/abheek/goPLC/ipc-server/internal/downloader"
@@ -19,15 +21,29 @@ import (
 	"github.com/abheek/goPLC/ipc-server/internal/printer"
 	"github.com/abheek/goPLC/ipc-server/internal/session"
 	"github.com/abheek/goPLC/ipc-server/internal/verification"
+	"github.com/abheek/goPLC/shared/types"
 )
 
 // batchContext is the current production batch. It is the single source of
 // truth for verification: M1 prepares it on PreparePrint and M2 verifies
 // against it, so neither PLC needs to carry batch parameters around.
+// resumeEntry is one label awaiting (re)print in a resumed batch: the
+// original sequence number and its code, consumed strictly in order.
+type resumeEntry struct {
+	Seq  int
+	Code string
+}
+
 type batchContext struct {
 	OBD, BCID, WKST, MAT, LOT string
 	QTY                       int
 	Operator                  string
+
+	// Resume state: the ordered list of labels whose ledger entry has no
+	// applied record, walked one entry per FLAG=1 print request.
+	resumeQueue  []resumeEntry
+	resumeCursor int
+	verifiedBase int
 }
 
 type Core struct {
@@ -428,6 +444,213 @@ func (c *Core) PreparePrint(req Request) Result {
 	return resultOK("print prepared", map[string]interface{}{"bcid": bcid})
 }
 
+// ResumeBatch re-enters an existing on-disk batch by its batch card ID so the
+// remaining unverified labels can be printed and verified in a new cycle. The
+// OBD and workstation come from the operator's session (SelectOBD), so only a
+// batch under the selected OBD can be resumed. No remote call is made: the
+// batch directory is the source of truth. The session is seeded with the
+// remaining quantity and Resumed=true, and the shared activeBatch context is
+// repointed so M2 verification works immediately.
+func (c *Core) ResumeBatch(req Request) Result {
+	sess, res := requireSession(req.PLCID)
+	if !res.Success {
+		return res
+	}
+	if req.BCID == "" {
+		return resultFail(http.StatusBadRequest, "BCID required")
+	}
+	if sess.OBD == "" {
+		return resultFail(http.StatusBadRequest, "OBD required (select OBD first)")
+	}
+	if sess.WKST == "" {
+		return resultFail(http.StatusBadRequest, "WKST required (select OBD first)")
+	}
+
+	root := bridge.LabelRoot()
+	lblPath := filepath.Join(root, sess.OBD, req.BCID, req.BCID+".lbl")
+	codes, err := verification.ParseLBL(lblPath)
+	if err != nil || len(codes) == 0 {
+		return resultFail(http.StatusNotFound, fmt.Sprintf("no incomplete batch %s under OBD %s", req.BCID, sess.OBD))
+	}
+
+	// Build the resume queue: every label whose ledger entry has no applied
+	// record, in sequence order. Applied-but-unverified labels count as done.
+	store := verification.New(root)
+	queue, verifiedBase, qErr := buildResumeQueue(store, req.BCID, sess.OBD)
+	if qErr != nil {
+		return resultFail(http.StatusNotFound, "no verification data for BCID "+req.BCID)
+	}
+	if len(queue) == 0 {
+		return resultFail(http.StatusConflict, "batch already fully processed")
+	}
+
+	mat, lot := "", ""
+	if ledger, lErr := store.Get(req.BCID, sess.OBD); lErr == nil {
+		mat, lot = ledger.MAT, ledger.LOT
+	}
+
+	session.Update(req.PLCID, func(s *session.Session) {
+		s.BCID = req.BCID
+		s.MAT = mat
+		s.LOT = lot
+		s.QTY = strconv.Itoa(len(queue))
+		s.BatchComplete = false
+		s.Resumed = true
+	})
+
+	c.mu.Lock()
+	c.activeBatch = &batchContext{
+		OBD:          sess.OBD,
+		BCID:         req.BCID,
+		WKST:         sess.WKST,
+		MAT:          mat,
+		LOT:          lot,
+		QTY:          len(codes),
+		Operator:     sess.Operator,
+		resumeQueue:  queue,
+		verifiedBase: verifiedBase,
+	}
+	c.mu.Unlock()
+
+	logx.Infof("ResumeBatch: BCID=%s OBD=%s total=%d verified=%d queue=%d plcID=%s operator=%s",
+		req.BCID, sess.OBD, len(codes), verifiedBase, len(queue), req.PLCID, sess.Operator)
+
+	return resultOK("batch resumed", map[string]interface{}{
+		"obd":            sess.OBD,
+		"bcid":           req.BCID,
+		"mat":            mat,
+		"lot":            lot,
+		"quantity":       len(queue),
+		"labelsTotal":    len(codes),
+		"labelsVerified": verifiedBase,
+	})
+}
+
+// buildResumeQueue walks the batch ledger and returns the labels still to be
+// applied (no applied record) in sequence order, plus the number of labels
+// already applied (the progress baseline for a resumed cycle).
+func buildResumeQueue(store *verification.Store, bcid, obd string) ([]resumeEntry, int, error) {
+	ledger, err := store.Get(bcid, obd)
+	if err != nil {
+		return nil, 0, err
+	}
+	queue := []resumeEntry{}
+	applied := 0
+	for _, l := range ledger.Labels {
+		if len(l.Applied) == 0 {
+			queue = append(queue, resumeEntry{Seq: l.Seq, Code: l.LabelCode})
+		} else {
+			applied++
+		}
+	}
+	sort.Slice(queue, func(i, j int) bool { return queue[i].Seq < queue[j].Seq })
+	return queue, applied, nil
+}
+
+// ListIncompleteBatches returns every batch card under the session's selected
+// OBD. A batch card is simply a subdirectory of the OBD folder; enrichment
+// counts (MAT/LOT/print state) come from the card's .labels.json when one is
+// on disk. Cards with no ledger are always listed; a ledger only suppresses a
+// card when it confirms every label verified.
+func (c *Core) ListIncompleteBatches(req Request) Result {
+	sess, res := requireSession(req.PLCID)
+	if !res.Success {
+		return res
+	}
+
+	batches := []types.IncompleteBatch{}
+	if sess.OBD != "" {
+		root := bridge.LabelRoot()
+		bcids := []string{}
+		if req.BCID != "" {
+			if info, err := os.Stat(filepath.Join(root, sess.OBD, req.BCID)); err == nil && info.IsDir() {
+				bcids = append(bcids, req.BCID)
+			}
+		} else if entries, err := os.ReadDir(filepath.Join(root, sess.OBD)); err == nil {
+			for _, e := range entries {
+				if e.IsDir() {
+					bcids = append(bcids, e.Name())
+				}
+			}
+		}
+		for _, bcid := range bcids {
+			b := types.IncompleteBatch{BCID: bcid}
+			c.enrichBatchCard(root, sess.OBD, &b)
+			batches = append(batches, b)
+		}
+		sort.Slice(batches, func(i, j int) bool { return batches[i].BCID < batches[j].BCID })
+	}
+	if req.BCID != "" && len(batches) == 0 {
+		return resultFail(http.StatusNotFound, "incomplete batch not found: "+req.BCID)
+	}
+
+	ids := make([]string, len(batches))
+	for i, b := range batches {
+		ids[i] = b.BCID
+	}
+	audit.Record(audit.Input{
+		EventType: map[bool]string{true: "INCOMPLETE_DETAILS", false: "INCOMPLETE_SCAN"}[req.BCID != ""],
+		Source:    audit.PLC(req.PLCID),
+		Target:    "IPC",
+		Operator:  sess.Operator,
+		Endpoint:  "IPCIncompleteBatches",
+		Success:   true,
+		Details:   fmt.Sprintf("OBD=%s bcid=%s cards=%d %v", sess.OBD, req.BCID, len(batches), ids),
+	})
+	logx.Infof("ListIncompleteBatches: OBD=%s found=%d plcID=%s operator=%s", sess.OBD, len(batches), req.PLCID, sess.Operator)
+	return resultOK("incomplete batches listed", map[string]interface{}{"incompleteBatches": batches})
+}
+
+// enrichBatchCard fills a candidate's parameters from its .labels.json ledger
+// when present. A missing or unreadable ledger leaves the zero values so the
+// card still shows up in the pick list.
+func (c *Core) enrichBatchCard(root, obd string, b *types.IncompleteBatch) {
+	data, err := os.ReadFile(filepath.Join(root, obd, b.BCID, b.BCID+".labels.json"))
+	if err != nil {
+		return
+	}
+	var ledger struct {
+		MAT    string `json:"mat"`
+		LOT    string `json:"lot"`
+		Labels []struct {
+			Prints   []time.Time `json:"prints"`
+			Applied  []time.Time `json:"applied"`
+			Verified []struct {
+				Passed bool `json:"passed"`
+			} `json:"verified"`
+		} `json:"labels"`
+	}
+	if json.Unmarshal(data, &ledger) != nil {
+		return
+	}
+	b.MAT = ledger.MAT
+	b.LOT = ledger.LOT
+	b.Total = len(ledger.Labels)
+	for _, l := range ledger.Labels {
+		if len(l.Prints) > 0 {
+			b.Printed++
+		}
+		if len(l.Applied) > 0 {
+			b.Applied++
+		}
+		passed := false
+		for _, v := range l.Verified {
+			if v.Passed {
+				passed = true
+				break
+			}
+		}
+		if passed {
+			b.Verified++
+		}
+		// Same criterion as execution: a label still to process is one
+		// without an applied record.
+		if len(l.Applied) == 0 {
+			b.Remaining++
+		}
+	}
+}
+
 func (c *Core) PrepareVerify(req Request) Result {
 	sess, res := requireSession(req.PLCID)
 	if !res.Success {
@@ -478,6 +701,80 @@ func (c *Core) PrintRequest(req Request) Result {
 	}
 
 	store := verification.New(root)
+
+	// A resumed batch walks the resume queue fixed at ResumeBatch time:
+	// FLAG=1 hands out the next unapplied label and advances the cursor,
+	// FLAG=0 re-hands the current one without advancing (reprint). Every
+	// queued label is therefore printed exactly once per cycle, regardless
+	// of when verifications land.
+	if sess.Resumed {
+		c.mu.Lock()
+		batch := c.activeBatch
+		if batch == nil || len(batch.resumeQueue) == 0 || batch.resumeCursor >= len(batch.resumeQueue) {
+			c.mu.Unlock()
+			// Unreachable in a normal cycle (the engine stops requesting
+			// prints once complete=true); labelsTotal 0 keeps the engine's
+			// feed gate satisfied if it ever fires.
+			return resultOK("batch already complete", map[string]interface{}{
+				"seq":           0,
+				"labelCode":     "",
+				"labelsPrinted": labelsTotal,
+				"labelsTotal":   0,
+				"complete":      true,
+			})
+		}
+		entryIndex := batch.resumeCursor
+		if req.Flag == 0 && entryIndex > 0 {
+			entryIndex--
+		}
+		entry := batch.resumeQueue[entryIndex]
+		if req.Flag != 0 {
+			batch.resumeCursor++
+		}
+		queueLen := len(batch.resumeQueue)
+		printed := batch.verifiedBase + batch.resumeCursor
+		complete := req.Flag != 0 && batch.resumeCursor >= queueLen
+		c.mu.Unlock()
+
+		seq := entry.Seq
+		labelCode := entry.Code
+
+		labelPath := filepath.Join(root, sess.OBD, sess.BCID, fmt.Sprintf("label-%d.prn", seq))
+		if content, readErr := os.ReadFile(labelPath); readErr == nil {
+			printerAddr := bridge.PrinterAddress(sess.WKST)
+			if printerAddr != "" {
+				if pErr := printer.SendToPrinter(printerAddr, content); pErr != nil {
+					logx.Errorf("PrintRequest: print error: %v", pErr)
+				}
+			} else {
+				logx.Warnf("PrintRequest: no printer configured for workstation %q", sess.WKST)
+			}
+		} else {
+			logx.Warnf("PrintRequest: label file %s not found (simulated print)", labelPath)
+		}
+
+		if err := store.TrackPrint(sess.BCID, sess.OBD, seq); err != nil {
+			logx.Warnf("PrintRequest: failed to track print: %v", err)
+		}
+
+		session.Update(req.PLCID, func(s *session.Session) {
+			if printed > s.LabelsPrinted {
+				s.LabelsPrinted = printed
+			}
+			s.BatchComplete = complete
+		})
+		logx.Infof("PrintRequest(resume): BCID=%s OBD=%s seq=%d/%d printed=%d/%d flag=%d labelCode=%s plcID=%s operator=%s",
+			sess.BCID, sess.OBD, seq, queueLen, printed, labelsTotal, req.Flag, labelCode, req.PLCID, sess.Operator)
+
+		return resultOK("print job sent to WS "+sess.WKST, map[string]interface{}{
+			"seq":           seq,
+			"labelCode":     labelCode,
+			"labelsPrinted": printed,
+			"labelsTotal":   queueLen,
+			"complete":      complete,
+		})
+	}
+
 	seq := store.CurrentSeq(sess.BCID)
 	if req.Flag >= 1 {
 		seq++
@@ -539,13 +836,15 @@ func (c *Core) LabelApplied(req Request) Result {
 	if sess.OBD == "" || sess.BCID == "" {
 		return resultFail(http.StatusBadRequest, "OBD and BCID required (prepare print first)")
 	}
+	if req.BC2D == "" {
+		return resultFail(http.StatusBadRequest, "label code required")
+	}
 
-	code, err := verification.New(bridge.LabelRoot()).ApplyNext(sess.BCID, sess.OBD)
-	if err != nil {
+	if err := verification.New(bridge.LabelRoot()).ApplyCode(sess.BCID, sess.OBD, req.BC2D); err != nil {
 		return resultFail(http.StatusOK, err.Error())
 	}
-	logx.Infof("LabelApplied: code=%s BCID=%s OBD=%s plcID=%s", code, sess.BCID, sess.OBD, req.PLCID)
-	return resultOK("label apply recorded", map[string]interface{}{"labelCode": code})
+	logx.Infof("LabelApplied: code=%s BCID=%s OBD=%s plcID=%s", req.BC2D, sess.BCID, sess.OBD, req.PLCID)
+	return resultOK("label apply recorded", map[string]interface{}{"labelCode": req.BC2D})
 }
 
 func (c *Core) VerifyLabel(req Request) Result {

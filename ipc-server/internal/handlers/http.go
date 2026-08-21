@@ -93,6 +93,7 @@ func Logout(w http.ResponseWriter, r *http.Request) {
 
 	req := ipccore.Request{
 		PLCID: asString(payload, "PLCID", "plcId", "plc_id", "plcid"),
+		BCID:  asString(payload, "BCID", "bcid"),
 	}
 	res := core.Logout(req)
 	writeResult(w, res)
@@ -130,6 +131,7 @@ func PrintSample(w http.ResponseWriter, r *http.Request) {
 
 	req := ipccore.Request{
 		PLCID: asString(payload, "PLCID", "plcId", "plc_id", "plcid"),
+		BC2D:  asString(payload, "BC2D", "bc2d", "labelCode", "label_code"),
 	}
 	res := core.PrintSample(req)
 	writeResult(w, res)
@@ -211,6 +213,7 @@ func LabelApplied(w http.ResponseWriter, r *http.Request) {
 
 	req := ipccore.Request{
 		PLCID: asString(payload, "PLCID", "plcId", "plc_id", "plcid"),
+		BC2D:  asString(payload, "BC2D", "bc2d", "labelCode", "label_code"),
 	}
 	res := core.LabelApplied(req)
 	writeResult(w, res)
@@ -227,6 +230,34 @@ func VerifyLabel(w http.ResponseWriter, r *http.Request) {
 		BC2D:  asString(payload, "BC2D", "bc2d"),
 	}
 	res := core.VerifyLabel(req)
+	writeResult(w, res)
+}
+
+func ResumeBatch(w http.ResponseWriter, r *http.Request) {
+	payload := readPayload(w, r)
+	if payload == nil {
+		return
+	}
+
+	req := ipccore.Request{
+		PLCID: asString(payload, "PLCID", "plcId", "plc_id", "plcid"),
+		BCID:  asString(payload, "BCID", "bcid"),
+	}
+	res := core.ResumeBatch(req)
+	writeResult(w, res)
+}
+
+func IncompleteBatches(w http.ResponseWriter, r *http.Request) {
+	payload := readPayload(w, r)
+	if payload == nil {
+		return
+	}
+
+	req := ipccore.Request{
+		PLCID: asString(payload, "PLCID", "plcId", "plc_id", "plcid"),
+		BCID:  asString(payload, "BCID", "bcid"),
+	}
+	res := core.ListIncompleteBatches(req)
 	writeResult(w, res)
 }
 

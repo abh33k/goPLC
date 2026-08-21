@@ -3,8 +3,11 @@ let reconnectAttempts = 0;
 const maxReconnectAttempts = 10;
 let plcData = { PLC1: null, PLC2: null };
 let prevState = { PLC1: '', PLC2: '' };
+let prevIncompleteSig = '';
 let lastCellData = null;
 let selectedStation = '51';
+let m1Incomplete = [];
+let m1SelectedResume = null;
 let pendingPrintCallback = false;
 let autoFeedEnabled = false;
 let statusTimers = { m1: null, m2: null };
@@ -201,7 +204,13 @@ function handlePLCUpdate(data) {
         seedDeviceFaults('PLC1', d.activeFaults || {});
         const renderData = Object.assign({}, d, lastCellData ? { cell: lastCellData } : {});
         const resp = { state: data.PLC1.state, data: renderData };
-        const changed = data.PLC1.state !== prevState.PLC1;
+        const incSig = JSON.stringify({
+            checked: renderData.incompleteBatchesChecked,
+            ids: (renderData.incompleteBatches || []).map(b => b.bcid),
+            selected: renderData.selectedResumeBatch || null
+        });
+        const changed = data.PLC1.state !== prevState.PLC1 || incSig !== prevIncompleteSig;
+        prevIncompleteSig = incSig;
         plcData.PLC1 = data.PLC1;
         if (changed) {
             prevState.PLC1 = data.PLC1.state;
@@ -261,6 +270,7 @@ function handleFaultEvent(data) {
 function handleRestart() {
     plcData = { PLC1: null, PLC2: null };
     prevState = { PLC1: '', PLC2: '' };
+    prevIncompleteSig = '';
     lastCellData = null;
     deviceFaults = { PLC1: {}, PLC2: {} };
     deviceFaultsInitialized = false;
@@ -472,16 +482,37 @@ function renderM1Screen(state, d) {
             msg.innerHTML = 'Sample confirmed. Confirm the line has been cleared of old labels.';
             msg.className = 'panel-message info';
             break;
-        case 'LINE_CLEARED':
-            main.innerHTML = `
-                <h3 style="color: ${color}">PREPARE PRINT</h3>
-                <div class="form-group"><label>MAT (Material Code)</label><input type="text" id="m1-mat" maxlength="50" placeholder="Enter material code"></div>
-                <div class="form-group"><label>LOT (Batch Code)</label><input type="text" id="m1-lot" maxlength="50" placeholder="Enter batch code"></div>
-                <div class="form-group"><label>Quantity</label><input type="number" id="m1-qty" min="1" placeholder="Number of labels"></div>
-                <button class="btn btn-primary" onclick="m1PreparePrint()">Prepare Print</button>`;
-            msg.innerHTML = '';
-            msg.className = 'panel-message';
+        case 'LINE_CLEARED': {
+            m1Incomplete = Array.isArray(d.incompleteBatches) ? d.incompleteBatches : [];
+            m1SelectedResume = d.selectedResumeBatch || null;
+            if (!d.incompleteBatchesChecked) {
+                main.innerHTML = `
+                    <section class="selector-block">
+                        <div class="selector-kicker">CHECKING</div>
+                        <p class="selector-empty" style="margin:0">Checking for incomplete batches…</p>
+                    </section>`;
+                msg.innerHTML = 'Line cleared.';
+            } else if (m1Incomplete.length === 0) {
+                renderM1NewBatchForm();
+                msg.innerHTML = 'Line cleared. Prepare a new batch.';
+            } else {
+                main.innerHTML = `
+                    <section class="selector-block">
+                        <button class="btn btn-secondary" onclick="renderM1NewBatchForm()">Process New Batch</button>
+                    </section>
+                    <section class="selector-block">
+                        <div class="selector-select-row">
+                            <input type="text" id="m1-resume-bcid" maxlength="50" placeholder="Batch #">
+                            <button class="btn btn-primary" onclick="m1SelectResumeBatch()">Select</button>
+                        </div>
+                        <div class="selector-details" id="m1-resume-details">${m1ResumeDetailsHTML()}</div>
+                        <button class="btn btn-primary" onclick="m1ResumeBatch()" ${m1SelectedResume ? '' : 'disabled'}>Prepare Print</button>
+                    </section>`;
+                msg.innerHTML = 'Line cleared. Select a batch to continue, or process a new batch.';
+            }
+            msg.className = 'panel-message info';
             break;
+        }
         case 'PREPARED':
             main.innerHTML = `
                 <h3 style="color: ${color}">READY TO RUN</h3>
@@ -550,12 +581,17 @@ function renderM1Variables(state, d) {
     const rows = [
         { label: 'OBD', value: d.obd || '[TBC]' },
         { label: 'Workstation', value: d.workstation || '[TBC]' },
-        { label: 'MAT', value: d.mat || '[TBC]' },
-        { label: 'LOT', value: d.lot || '[TBC]' },
-        { label: 'QTY', value: d.quantity > 0 ? `${d.quantity}` : '[TBC]' },
+        { label: 'Material', value: d.mat || '[TBC]' },
+        { label: 'Batch', value: d.lot || '[TBC]' },
+        { label: 'QTY', value: d.quantity > 0 ? `${d.quantity}` : '[TBC]' }
+    ];
+    if (d.quantityOriginal > 0 && d.quantityOriginal !== d.quantity) {
+        rows.push({ label: 'Original QTY', value: `${d.quantityOriginal}` });
+    }
+    rows.push(
         { label: 'BatchCard', value: d.bcid || '[TBC]' },
         { label: 'ClearID', value: d.clearID || '[TBC]' }
-    ];
+    );
     vars.innerHTML = rows.map(i =>
         `<div class="var-row"><span class="var-label">${i.label}</span><span class="var-value ${i.value === '[TBC]' ? 'inactive' : 'active'}">${i.value}</span></div>`
     ).join('');
@@ -673,8 +709,8 @@ function renderM2Variables(state, d) {
     const rows = [
         { label: 'OBD', value: d.obd || '[TBC]' },
         { label: 'Workstation', value: d.workstation || '[TBC]' },
-        { label: 'MAT', value: d.mat || '[TBC]' },
-        { label: 'LOT', value: d.lot || '[TBC]' },
+        { label: 'Material', value: d.mat || '[TBC]' },
+        { label: 'Batch', value: d.lot || '[TBC]' },
         { label: 'QTY', value: d.quantity > 0 ? `${d.quantity}` : '[TBC]' },
         { label: 'BatchCard', value: d.bcid || '[TBC]' },
         { label: 'ClearID', value: d.clearID || '[TBC]' }
@@ -741,6 +777,49 @@ function selectStation(btn, val) {
     selectedStation = val;
     document.querySelectorAll('.station-btn').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
+}
+
+function m1ResumeDetailsHTML() {
+    const b = m1SelectedResume;
+    if (!b) return '<p class="selector-empty">Select a batch to load its details.</p>';
+    return `
+        <div class="selected-batch-id">${b.bcid}</div>
+        <div class="batch-detail-grid">
+            <div><span>Material</span><strong>${b.mat || '[TBC]'}</strong></div>
+            <div><span>Lot</span><strong>${b.lot || '[TBC]'}</strong></div>
+            <div><span>Total labels</span><strong>${b.total}</strong></div>
+            <div><span>Printed</span><strong>${b.printed}</strong></div>
+            <div><span>Applied</span><strong>${b.applied}</strong></div>
+            <div><span>Verified</span><strong>${b.verified}</strong></div>
+            <div><span>Remaining</span><strong>${b.remaining}</strong></div>
+        </div>`;
+}
+
+function m1SelectResumeBatch() {
+    const input = document.getElementById('m1-resume-bcid');
+    const bcid = input && input.value.trim();
+    if (!bcid) { showStatus('PLC1', 'Enter a batch card ID', 'error'); return; }
+    sendAction('PLC1', 'selectResumeBatch', { bcid });
+}
+
+function m1ResumeBatch() {
+    const bcid = m1SelectedResume && m1SelectedResume.bcid;
+    if (!bcid) { showStatus('PLC1', 'Select a batch card first', 'error'); return; }
+    sendAction('PLC1', 'resumeBatch', { bcid });
+}
+
+function renderM1NewBatchForm() {
+    const main = document.getElementById('m1-main');
+    const msg = document.getElementById('m1-message');
+    if (!main) return;
+    main.innerHTML = `
+        <h3 style="color: ${stateColors.LINE_CLEARED}">PREPARE NEW BATCH</h3>
+        <p style="color:var(--mute);font-size:11px;line-height:1.4;margin:0 0 12px">Enter the material, lot, and quantity for a new production batch.</p>
+        <div class="form-group"><label>Material</label><input type="text" id="m1-mat" maxlength="50" placeholder="Enter material code"></div>
+        <div class="form-group"><label>Batch</label><input type="text" id="m1-lot" maxlength="50" placeholder="Enter batch code"></div>
+        <div class="form-group"><label>Quantity</label><input type="number" id="m1-qty" min="1" placeholder="Number of labels"></div>
+        <button class="btn btn-primary" onclick="m1PreparePrint()">Prepare Print</button>`;
+    if (msg) msg.innerHTML = 'Prepare a new batch for the selected OBD and workstation.';
 }
 
 function m1PrintSample() {
@@ -817,7 +896,13 @@ function m1ResetError() {
 }
 
 function m1PreparePrint() {
-    const mat = document.getElementById('m1-mat').value;
+    const matEl = document.getElementById('m1-mat');
+    if (!matEl) {
+        // Resumed batch: values are already loaded engine-side.
+        sendAction('PLC1', 'preparePrint', {});
+        return;
+    }
+    const mat = matEl.value;
     const lot = document.getElementById('m1-lot').value;
     const qty = document.getElementById('m1-qty').value;
     if (!mat) { showStatus('PLC1', 'Enter Material Code (MAT)', 'error'); return; }
