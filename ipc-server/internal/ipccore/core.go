@@ -576,9 +576,6 @@ func (c *Core) ListIncompleteBatches(req Request) Result {
 		for _, bcid := range bcids {
 			b := types.IncompleteBatch{BCID: bcid}
 			c.enrichBatchCard(root, sess.OBD, &b)
-			if b.Total > 0 && b.Remaining <= 0 {
-				continue
-			}
 			batches = append(batches, b)
 		}
 		sort.Slice(batches, func(i, j int) bool { return batches[i].BCID < batches[j].BCID })

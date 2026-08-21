@@ -205,6 +205,7 @@ function handlePLCUpdate(data) {
         const renderData = Object.assign({}, d, lastCellData ? { cell: lastCellData } : {});
         const resp = { state: data.PLC1.state, data: renderData };
         const incSig = JSON.stringify({
+            checked: renderData.incompleteBatchesChecked,
             ids: (renderData.incompleteBatches || []).map(b => b.bcid),
             selected: renderData.selectedResumeBatch || null
         });
@@ -484,21 +485,25 @@ function renderM1Screen(state, d) {
         case 'LINE_CLEARED': {
             m1Incomplete = Array.isArray(d.incompleteBatches) ? d.incompleteBatches : [];
             m1SelectedResume = d.selectedResumeBatch || null;
-            if (m1Incomplete.length === 0) {
+            if (!d.incompleteBatchesChecked) {
+                main.innerHTML = `
+                    <section class="selector-block">
+                        <div class="selector-kicker">CHECKING</div>
+                        <p class="selector-empty" style="margin:0">Checking for incomplete batches…</p>
+                    </section>`;
+                msg.innerHTML = 'Line cleared.';
+            } else if (m1Incomplete.length === 0) {
                 renderM1NewBatchForm();
                 msg.innerHTML = 'Line cleared. Prepare a new batch.';
             } else {
                 main.innerHTML = `
                     <section class="selector-block">
-                        <div class="selector-kicker">NEW BATCH</div>
                         <button class="btn btn-secondary" onclick="renderM1NewBatchForm()">Process New Batch</button>
                     </section>
                     <section class="selector-block">
-                        <div class="selector-kicker">CONTINUE BATCH</div>
-                        <label class="form-label" for="m1-resume-bcid">Batch ID</label>
                         <div class="selector-select-row">
-                            <input type="text" id="m1-resume-bcid" maxlength="50" placeholder="e.g. 403444">
-                            <button class="btn btn-primary" onclick="m1SelectResumeBatch()">Select Batch</button>
+                            <input type="text" id="m1-resume-bcid" maxlength="50" placeholder="Batch #">
+                            <button class="btn btn-primary" onclick="m1SelectResumeBatch()">Select</button>
                         </div>
                         <div class="selector-details" id="m1-resume-details">${m1ResumeDetailsHTML()}</div>
                         <button class="btn btn-primary" onclick="m1ResumeBatch()" ${m1SelectedResume ? '' : 'disabled'}>Prepare Print</button>
@@ -576,8 +581,8 @@ function renderM1Variables(state, d) {
     const rows = [
         { label: 'OBD', value: d.obd || '[TBC]' },
         { label: 'Workstation', value: d.workstation || '[TBC]' },
-        { label: 'MAT', value: d.mat || '[TBC]' },
-        { label: 'LOT', value: d.lot || '[TBC]' },
+        { label: 'Material', value: d.mat || '[TBC]' },
+        { label: 'Batch', value: d.lot || '[TBC]' },
         { label: 'QTY', value: d.quantity > 0 ? `${d.quantity}` : '[TBC]' }
     ];
     if (d.quantityOriginal > 0 && d.quantityOriginal !== d.quantity) {
@@ -704,8 +709,8 @@ function renderM2Variables(state, d) {
     const rows = [
         { label: 'OBD', value: d.obd || '[TBC]' },
         { label: 'Workstation', value: d.workstation || '[TBC]' },
-        { label: 'MAT', value: d.mat || '[TBC]' },
-        { label: 'LOT', value: d.lot || '[TBC]' },
+        { label: 'Material', value: d.mat || '[TBC]' },
+        { label: 'Batch', value: d.lot || '[TBC]' },
         { label: 'QTY', value: d.quantity > 0 ? `${d.quantity}` : '[TBC]' },
         { label: 'BatchCard', value: d.bcid || '[TBC]' },
         { label: 'ClearID', value: d.clearID || '[TBC]' }
@@ -810,8 +815,8 @@ function renderM1NewBatchForm() {
     main.innerHTML = `
         <h3 style="color: ${stateColors.LINE_CLEARED}">PREPARE NEW BATCH</h3>
         <p style="color:var(--mute);font-size:11px;line-height:1.4;margin:0 0 12px">Enter the material, lot, and quantity for a new production batch.</p>
-        <div class="form-group"><label>MAT (Material Code)</label><input type="text" id="m1-mat" maxlength="50" placeholder="Enter material code"></div>
-        <div class="form-group"><label>LOT (Batch Code)</label><input type="text" id="m1-lot" maxlength="50" placeholder="Enter batch code"></div>
+        <div class="form-group"><label>Material</label><input type="text" id="m1-mat" maxlength="50" placeholder="Enter material code"></div>
+        <div class="form-group"><label>Batch</label><input type="text" id="m1-lot" maxlength="50" placeholder="Enter batch code"></div>
         <div class="form-group"><label>Quantity</label><input type="number" id="m1-qty" min="1" placeholder="Number of labels"></div>
         <button class="btn btn-primary" onclick="m1PreparePrint()">Prepare Print</button>`;
     if (msg) msg.innerHTML = 'Prepare a new batch for the selected OBD and workstation.';

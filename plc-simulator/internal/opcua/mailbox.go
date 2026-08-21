@@ -341,11 +341,12 @@ func (m *MailboxIPC) IncompleteBatches(plcID, bcid string) engine.IPCResult {
 	if err != nil {
 		return engine.IPCResult{Success: false, Message: err.Error()}
 	}
-	args := map[string]interface{}{}
-	if bcid != "" {
-		args[mailbox.ReqBCID] = bcid
-	}
-	return m.roundTrip(srv, mailbox.OpIncompleteBatches, args)
+	// Always write Req_BCID (empty string for the whole-OBD check) so the tag
+	// never retains a stale BCID from a prior details/ResumeBatch request,
+	// which would turn the check into a single-card lookup.
+	return m.roundTrip(srv, mailbox.OpIncompleteBatches, map[string]interface{}{
+		mailbox.ReqBCID: bcid,
+	})
 }
 
 // --- typed value helpers (mailbox nodes hold typed Go values) ---

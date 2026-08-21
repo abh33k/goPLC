@@ -73,8 +73,12 @@ type Engine struct {
 	// incompleteBatches caches the continue-batch candidates fetched from the
 	// IPC server when the line is cleared, so the HMI can offer the operator
 	// a pick list. Refreshed on every ClearLine; nil when none are on file.
-	incompleteBatches   []types.IncompleteBatch
-	selectedResumeBatch *types.IncompleteBatch
+	incompleteBatches []types.IncompleteBatch
+	// incompleteBatchesChecked is true once the post-ClearLine scan has
+	// completed, so the HMI can show a placeholder while it is in flight
+	// instead of rendering the wrong screen.
+	incompleteBatchesChecked bool
+	selectedResumeBatch      *types.IncompleteBatch
 }
 
 // executeController drives the per-label print/apply/verify chains while the
@@ -861,45 +865,46 @@ func (e *Engine) panelSnapshot() map[string]interface{} {
 	defer e.mu.RUnlock()
 
 	data := map[string]interface{}{
-		"plcID":               e.state.PLCID,
-		"engineType":          string(e.engineType),
-		"operator":            e.state.Operator.Username,
-		"isLoggedIn":          e.state.Operator.IsLoggedIn,
-		"obd":                 e.state.Batch.OBD,
-		"workstation":         e.state.Batch.Workstation,
-		"samplePrinted":       e.state.Batch.SamplePrinted,
-		"lineCleared":         e.state.Batch.LineCleared,
-		"mat":                 e.state.Batch.Mat,
-		"lot":                 e.state.Batch.Lot,
-		"quantity":            e.state.Batch.Quantity,
-		"quantityOriginal":    e.state.Batch.QuantityOriginal,
-		"resumed":             e.resumeActive,
-		"incompleteBatches":   e.incompleteBatches,
-		"selectedResumeBatch": e.selectedResumeBatch,
-		"bcid":                e.state.Batch.BCID,
-		"clearID":             e.state.Batch.ClearID,
-		"labelsPrinted":       e.state.Batch.LabelsPrinted,
-		"labelsTotal":         e.state.Batch.LabelsTotal,
-		"quantityCompleted":   e.state.QuantityCompleted,
-		"prepared":            e.state.Prepared,
-		"running":             e.state.Running,
-		"cycleTimeMs":         e.state.CycleTimeMs,
-		"elapsedTimeMs":       e.state.ElapsedTimeMs,
-		"fault":               e.faultType != "",
-		"faultType":           e.faultType,
-		"ipcConnected":        e.ipcConnected,
-		"labelsApplied":       e.stats.labelsApplied,
-		"labelsScanned":       e.stats.labelsScanned,
-		"labelsPassed":        e.stats.labelsPassed,
-		"labelsRejected":      e.stats.labelsRejected,
-		"autoFeed":            e.executeAutoFeed,
-		"feedIntervalMs":      e.feedIntervalMs,
-		"printSpeedMs":        e.printSpeedMs,
-		"digitalInputs":       e.io.Inputs,
-		"digitalOutputs":      e.io.Outputs,
-		"analogInputs":        e.analog.Inputs,
-		"lastUpdate":          e.state.LastUpdate,
-		"activeFaults":        e.activeFaults,
+		"plcID":                    e.state.PLCID,
+		"engineType":               string(e.engineType),
+		"operator":                 e.state.Operator.Username,
+		"isLoggedIn":               e.state.Operator.IsLoggedIn,
+		"obd":                      e.state.Batch.OBD,
+		"workstation":              e.state.Batch.Workstation,
+		"samplePrinted":            e.state.Batch.SamplePrinted,
+		"lineCleared":              e.state.Batch.LineCleared,
+		"mat":                      e.state.Batch.Mat,
+		"lot":                      e.state.Batch.Lot,
+		"quantity":                 e.state.Batch.Quantity,
+		"quantityOriginal":         e.state.Batch.QuantityOriginal,
+		"resumed":                  e.resumeActive,
+		"incompleteBatches":        e.incompleteBatches,
+		"incompleteBatchesChecked": e.incompleteBatchesChecked,
+		"selectedResumeBatch":      e.selectedResumeBatch,
+		"bcid":                     e.state.Batch.BCID,
+		"clearID":                  e.state.Batch.ClearID,
+		"labelsPrinted":            e.state.Batch.LabelsPrinted,
+		"labelsTotal":              e.state.Batch.LabelsTotal,
+		"quantityCompleted":        e.state.QuantityCompleted,
+		"prepared":                 e.state.Prepared,
+		"running":                  e.state.Running,
+		"cycleTimeMs":              e.state.CycleTimeMs,
+		"elapsedTimeMs":            e.state.ElapsedTimeMs,
+		"fault":                    e.faultType != "",
+		"faultType":                e.faultType,
+		"ipcConnected":             e.ipcConnected,
+		"labelsApplied":            e.stats.labelsApplied,
+		"labelsScanned":            e.stats.labelsScanned,
+		"labelsPassed":             e.stats.labelsPassed,
+		"labelsRejected":           e.stats.labelsRejected,
+		"autoFeed":                 e.executeAutoFeed,
+		"feedIntervalMs":           e.feedIntervalMs,
+		"printSpeedMs":             e.printSpeedMs,
+		"digitalInputs":            e.io.Inputs,
+		"digitalOutputs":           e.io.Outputs,
+		"analogInputs":             e.analog.Inputs,
+		"lastUpdate":               e.state.LastUpdate,
+		"activeFaults":             e.activeFaults,
 	}
 	return data
 }
@@ -1128,7 +1133,11 @@ func (e *Engine) ClearLine() error {
 	}
 
 	// The operator now chooses continue-vs-new batch; fetch the candidates
-	// for the selected OBD so the HMI can render the pick list.
+	// for the selected OBD so the HMI can render the pick list. Mark the scan
+	// as in-flight so the HMI shows a placeholder until it completes.
+	e.mu.Lock()
+	e.incompleteBatchesChecked = false
+	e.mu.Unlock()
 	e.refreshIncompleteBatches()
 
 	e.notifyUpdate()
@@ -1142,6 +1151,7 @@ func (e *Engine) refreshIncompleteBatches() {
 	list := e.IPCListIncompleteBatches()
 	e.mu.Lock()
 	e.incompleteBatches = list
+	e.incompleteBatchesChecked = true
 	e.state.LastUpdate = time.Now()
 	e.mu.Unlock()
 }
